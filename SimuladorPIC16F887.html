@@ -1,0 +1,1025 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador PIC16F887 - Basado en Mapa de Memoria JSON</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.12/codemirror.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.12/theme/dracula.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.12/codemirror.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.12/mode/gas/gas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.12/addon/edit/matchbrackets.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.12/addon/comment/comment.min.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body { background: #0a0f1e; font-family: 'Segoe UI', 'Courier New', monospace; margin: 0; padding: 20px; color: #e0e4f0; }
+        .app-container { max-width: 1600px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 20px; }
+        .editor-panel { flex: 2; min-width: 550px; background: #1e1f2c; border-radius: 20px; padding: 15px; box-shadow: 0 8px 20px rgba(0,0,0,0.4); border: 1px solid #2c2f3a; display: flex; flex-direction: column; gap: 12px; }
+        .toolbar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+        button { background: #2d2f3e; border: none; color: #ccd6f6; font-family: monospace; font-weight: bold; padding: 8px 16px; border-radius: 30px; cursor: pointer; transition: 0.1s ease; font-size: 0.9rem; box-shadow: 0 2px 5px rgba(0,0,0,0.3); }
+        button:hover { background: #3d4055; transform: scale(0.98); }
+        button:active { background: #1e2130; }
+        .danger { background: #5a2e2e; }
+        .danger:hover { background: #7a3a3a; }
+        .primary { background: #1e4f6e; }
+        .primary:hover { background: #2a6b92; }
+        .CodeMirror { height: 480px; border-radius: 14px; font-size: 13px; font-family: 'Courier New', monospace; background: #0c0e16; }
+        .info-panel { flex: 1.5; min-width: 380px; display: flex; flex-direction: column; gap: 20px; }
+        .card { background: #1a1c28; border-radius: 20px; padding: 15px; border: 1px solid #2c2f3a; box-shadow: 0 4px 12px black; }
+        .reg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-family: monospace; font-size: 14px; }
+        .reg-item { background: #0f111a; padding: 8px 12px; border-radius: 12px; display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; }
+        .reg-label { font-weight: bold; color: #7f8fa4; }
+        .reg-value { font-family: monospace; font-weight: bold; background: #00000066; padding: 2px 8px; border-radius: 20px; letter-spacing: 0.5px; }
+        .status-bits { display: flex; gap: 15px; flex-wrap: wrap; margin-top: 5px; }
+        .bit { background: #232530; padding: 4px 10px; border-radius: 40px; font-weight: bold; font-size: 12px; }
+        .bit.true { background: #1e7e34; color: white; box-shadow: 0 0 6px #2ecc71; }
+        .ports-leds { display: flex; gap: 20px; justify-content: space-between; flex-wrap: wrap; }
+        .port-group { background: #0b0d14; border-radius: 16px; padding: 10px; text-align: center; }
+        .leds { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+        .led { width: 32px; height: 32px; border-radius: 50%; background: #2c2e3a; transition: 0.05s linear; box-shadow: inset 0 0 3px black; }
+        .led.on { background: #f0c674; box-shadow: 0 0 12px #ffb347; }
+        .virtual-buttons { display: flex; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
+        .virt-btn { background: #35384a; padding: 8px 12px; border-radius: 30px; cursor: pointer; font-weight: bold; font-family: monospace; text-align: center; transition: 0.05s linear; }
+        .virt-btn:active { background: #5a5e7a; transform: scale(0.96); }
+        .analog-sliders { margin-top: 15px; border-top: 1px solid #2c2f3a; padding-top: 12px; }
+        .slider-row { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; font-size: 12px; }
+        .slider-row label { width: 50px; font-weight: bold; }
+        input[type="range"] { flex: 1; background: #0c0e16; height: 4px; border-radius: 5px; }
+        .analog-value { width: 45px; text-align: right; font-family: monospace; }
+        .memory-view { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+        input[type="text"], input[type="number"] { background: #0c0e16; border: 1px solid #3a3e52; padding: 8px; border-radius: 20px; color: white; font-family: monospace; }
+        .slider-container { display: flex; align-items: center; gap: 15px; }
+        .msg-area { background: #0a0c12; border-radius: 14px; padding: 8px; font-family: monospace; font-size: 12px; color: #b0bec5; }
+        h3 { margin: 0 0 10px 0; font-size: 1.2rem; border-left: 4px solid #4e7db3; padding-left: 12px; }
+        hr { border-color: #2c2f3a; margin: 8px 0; }
+        select { background: #2d2f3e; border: none; color: white; padding: 6px 12px; border-radius: 20px; font-family: monospace; }
+    </style>
+</head>
+<body>
+<div class="app-container">
+    <div class="editor-panel">
+        <div class="toolbar">
+            <button id="assembleBtn" class="primary">🔧 ENSAMBLAR / CARGAR</button>
+            <button id="stepBtn">⏯️ PASO A PASO</button>
+            <button id="runBtn">▶ EJECUTAR CONTINUO</button>
+            <button id="stopBtn">⏹️ DETENER</button>
+            <button id="resetBtn" class="danger">🔄 RESET</button>
+            <div class="slider-container">
+                <span>⚡ VELOCIDAD:</span>
+                <select id="speedSelect">
+                    <option value="1">1 Hz</option>
+                    <option value="10">10 Hz</option>
+                    <option value="100" selected>100 Hz</option>
+                    <option value="1000">1 kHz</option>
+                </select>
+            </div>
+            <select id="exampleSelect">
+                <option value="counter">📊 CONTADOR BINARIO (RA0)</option>
+                <option value="blink">💡 PARPADEO LED (PORTB)</option>
+                <option value="button_led">🔘 BOTÓN ENCIENDE LED (RB0)</option>
+            </select>
+            <button id="loadExampleBtn">📂 CARGAR EJEMPLO</button>
+            <button id="clearEditorBtn">🗑️ LIMPIAR EDITOR</button>
+        </div>
+        <textarea id="codeEditor" style="display: none;"></textarea>
+        <div class="msg-area" id="msgBox">✅ IDE LISTO. ESCRIBE CÓDIGO MPASM (MAYÚSCULAS RECOMENDADAS) Y PRESIONA "ENSAMBLAR/CARGAR".</div>
+    </div>
+
+    <div class="info-panel">
+        <div class="card">
+            <h3>⚙️ REGISTROS CPU</h3>
+            <div class="reg-grid">
+                <div class="reg-item"><span class="reg-label">WREG</span><span id="wregVal" class="reg-value">0x00</span></div>
+                <div class="reg-item"><span class="reg-label">PC</span><span id="pcVal" class="reg-value">0x0000</span></div>
+                <div class="reg-item"><span class="reg-label">STATUS</span><span id="statusHex" class="reg-value">0x00</span></div>
+                <div class="reg-item"><span class="reg-label">FSR</span><span id="fsrVal" class="reg-value">0x00</span></div>
+                <div class="reg-item"><span class="reg-label">PCLATH</span><span id="pclathVal" class="reg-value">0x00</span></div>
+            </div>
+            <div class="status-bits" id="statusBits"></div>
+        </div>
+
+        <div class="card">
+            <h3>🔌 PUERTOS I/O</h3>
+            <div class="ports-leds">
+                <div class="port-group"><strong>PORTA</strong><div id="portaValHex" class="reg-value">0x00</div><div class="leds" id="ledsPortA"></div></div>
+                <div class="port-group"><strong>PORTB</strong><div id="portbValHex" class="reg-value">0x00</div><div class="leds" id="ledsPortB"></div></div>
+                <div class="port-group"><strong>PORTC</strong><div id="portcValHex" class="reg-value">0x00</div><div class="leds" id="ledsPortC"></div></div>
+                <div class="port-group"><strong>PORTD</strong><div id="portdValHex" class="reg-value">0x00</div><div class="leds" id="ledsPortD"></div></div>
+            </div>
+            <div class="virtual-buttons">
+                <div class="virt-btn" data-port="PORTA" data-pin="0">🔘 RA0 (BOTÓN)</div>
+                <div class="virt-btn" data-port="PORTB" data-pin="0">🔘 RB0 (BOTÓN EXTRA)</div>
+                <div class="virt-btn" data-port="PORTA" data-pin="1">🔘 RA1</div>
+            </div>
+            <div class="analog-sliders">
+                <div style="font-size:12px; margin-bottom:5px;">🎛️ ENTRADAS ANALÓGICAS (UMBRAL >512 → BIT=1)</div>
+                <div class="slider-row"><label>RA0</label><input type="range" id="anaRA0" min="0" max="1023" value="0"><span id="anaRA0Val" class="analog-value">0</span></div>
+                <div class="slider-row"><label>RA1</label><input type="range" id="anaRA1" min="0" max="1023" value="0"><span id="anaRA1Val" class="analog-value">0</span></div>
+                <div class="slider-row"><label>RA2</label><input type="range" id="anaRA2" min="0" max="1023" value="0"><span id="anaRA2Val" class="analog-value">0</span></div>
+                <div class="slider-row"><label>RA3</label><input type="range" id="anaRA3" min="0" max="1023" value="0"><span id="anaRA3Val" class="analog-value">0</span></div>
+                <div class="slider-row"><label>RA5</label><input type="range" id="anaRA5" min="0" max="1023" value="0"><span id="anaRA5Val" class="analog-value">0</span></div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h3>🧠 VISOR DE MEMORIA RAM (ACCESO DIRECTO)</h3>
+            <div class="memory-view">
+                <label>DIRECCIÓN (0x000-0x1FF):</label>
+                <input type="text" id="memAddr" value="0x020" size="6">
+                <button id="readMemBtn">LEER</button>
+                <input type="text" id="memValue" size="4" placeholder="VALOR (HEX)">
+                <button id="writeMemBtn">ESCRIBIR</button>
+            </div>
+            <div id="memDisplay" class="msg-area" style="margin-top:10px;">[0x020] = 0x00</div>
+        </div>
+
+        <div class="card">
+            <h3>🎛️ SIMULACIÓN ENTRADA/SALIDA</h3>
+            <div>🔴 LEDS PORTB / PORTC VISUALES</div>
+            <div style="font-size:12px;">💡 7 SEGMENTOS (OPCIONAL): VALOR = PORTD & 0x0F</div>
+            <div id="sevenSeg" style="font-size:32px; text-align:center; background:#111; padding:8px; border-radius:24px; margin-top:5px;">0</div>
+        </div>
+    </div>
+</div>
+
+<script>
+// ==========================  JSON DEL PIC16F887 (FUENTE ÚNICA) ==========================
+const picJson = {
+    registers: [
+        { "name": "INDF", "address": 0x00, "bank": 0 }, { "name": "TMR0", "address": 0x01, "bank": 0 },
+        { "name": "PCL", "address": 0x02, "bank": 0 }, { "name": "STATUS", "address": 0x03, "bank": 0 },
+        { "name": "FSR", "address": 0x04, "bank": 0 }, { "name": "PORTA", "address": 0x05, "bank": 0 },
+        { "name": "PORTB", "address": 0x06, "bank": 0 }, { "name": "PORTC", "address": 0x07, "bank": 0 },
+        { "name": "PORTD", "address": 0x08, "bank": 0 }, { "name": "PORTE", "address": 0x09, "bank": 0 },
+        { "name": "PCLATH", "address": 0x0A, "bank": 0 }, { "name": "INTCON", "address": 0x0B, "bank": 0 },
+        { "name": "PIR1", "address": 0x0C, "bank": 0 }, { "name": "PIR2", "address": 0x0D, "bank": 0 },
+        { "name": "TMR1L", "address": 0x0E, "bank": 0 }, { "name": "TMR1H", "address": 0x0F, "bank": 0 },
+        { "name": "T1CON", "address": 0x10, "bank": 0 }, { "name": "TMR2", "address": 0x11, "bank": 0 },
+        { "name": "T2CON", "address": 0x12, "bank": 0 }, { "name": "SSPBUF", "address": 0x13, "bank": 0 },
+        { "name": "SSPCON", "address": 0x14, "bank": 0 }, { "name": "CCPR1L", "address": 0x15, "bank": 0 },
+        { "name": "CCPR1H", "address": 0x16, "bank": 0 }, { "name": "CCP1CON", "address": 0x17, "bank": 0 },
+        { "name": "RCSTA", "address": 0x18, "bank": 0 }, { "name": "TXREG", "address": 0x19, "bank": 0 },
+        { "name": "RCREG", "address": 0x1A, "bank": 0 }, { "name": "CCPR2L", "address": 0x1B, "bank": 0 },
+        { "name": "CCPR2H", "address": 0x1C, "bank": 0 }, { "name": "CCP2CON", "address": 0x1D, "bank": 0 },
+        { "name": "ADRESH", "address": 0x1E, "bank": 0 }, { "name": "ADCON0", "address": 0x1F, "bank": 0 },
+        { "name": "OPTION_REG", "address": 0x81, "bank": 1 }, { "name": "TRISA", "address": 0x85, "bank": 1 },
+        { "name": "TRISB", "address": 0x86, "bank": 1 }, { "name": "TRISC", "address": 0x87, "bank": 1 },
+        { "name": "TRISD", "address": 0x88, "bank": 1 }, { "name": "TRISE", "address": 0x89, "bank": 1 },
+        { "name": "PIE1", "address": 0x8C, "bank": 1 }, { "name": "PIE2", "address": 0x8D, "bank": 1 },
+        { "name": "PCON", "address": 0x8E, "bank": 1 }, { "name": "OSCCON", "address": 0x8F, "bank": 1 },
+        { "name": "OSCTUNE", "address": 0x90, "bank": 1 }, { "name": "SSPCON2", "address": 0x91, "bank": 1 },
+        { "name": "PR2", "address": 0x92, "bank": 1 }, { "name": "SSPADD", "address": 0x93, "bank": 1 },
+        { "name": "SSPMSK", "address": 0x93, "bank": 1 }, { "name": "SSPSTAT", "address": 0x94, "bank": 1 },
+        { "name": "WPUB", "address": 0x95, "bank": 1 }, { "name": "IOCB", "address": 0x96, "bank": 1 },
+        { "name": "VRCON", "address": 0x97, "bank": 1 }, { "name": "TXSTA", "address": 0x98, "bank": 1 },
+        { "name": "SPBRG", "address": 0x99, "bank": 1 }, { "name": "SPBRGH", "address": 0x9A, "bank": 1 },
+        { "name": "PWM1CON", "address": 0x9B, "bank": 1 }, { "name": "ECCPAS", "address": 0x9C, "bank": 1 },
+        { "name": "PSTRCON", "address": 0x9D, "bank": 1 }, { "name": "ADRESL", "address": 0x9E, "bank": 1 },
+        { "name": "ADCON1", "address": 0x9F, "bank": 1 }, { "name": "WDTCON", "address": 0x105, "bank": 2 },
+        { "name": "CM1CON0", "address": 0x107, "bank": 2 }, { "name": "CM2CON0", "address": 0x108, "bank": 2 },
+        { "name": "CM2CON1", "address": 0x109, "bank": 2 }, { "name": "EEDATA", "address": 0x10C, "bank": 2 },
+        { "name": "EEADR", "address": 0x10D, "bank": 2 }, { "name": "EEDATH", "address": 0x10E, "bank": 2 },
+        { "name": "EEADRH", "address": 0x10F, "bank": 2 }, { "name": "SRCON", "address": 0x185, "bank": 3 },
+        { "name": "BAUDCTL", "address": 0x187, "bank": 3 }, { "name": "ANSEL", "address": 0x188, "bank": 3 },
+        { "name": "ANSELH", "address": 0x189, "bank": 3 }, { "name": "EECON1", "address": 0x18C, "bank": 3 },
+        { "name": "EECON2", "address": 0x18D, "bank": 3 }
+    ],
+    bit_fields: {
+        "STATUS": [{"name":"C","position":0},{"name":"DC","position":1},{"name":"Z","position":2},{"name":"NOT_PD","position":3},{"name":"NOT_TO","position":4},{"name":"RP0","position":5},{"name":"RP1","position":6},{"name":"IRP","position":7}],
+        "INTCON": [{"name":"RBIF","position":0},{"name":"INTF","position":1},{"name":"T0IF","position":2},{"name":"RBIE","position":3},{"name":"INTE","position":4},{"name":"T0IE","position":5},{"name":"PEIE","position":6},{"name":"GIE","position":7}],
+        "ANSEL": [{"name":"ANS0","position":0},{"name":"ANS1","position":1},{"name":"ANS2","position":2},{"name":"ANS3","position":3},{"name":"ANS4","position":4},{"name":"ANS5","position":5},{"name":"ANS6","position":6},{"name":"ANS7","position":7}],
+        "ANSELH": [{"name":"ANS8","position":0},{"name":"ANS9","position":1},{"name":"ANS10","position":2},{"name":"ANS11","position":3},{"name":"ANS12","position":4},{"name":"ANS13","position":5}]
+    },
+    special_constants: { "W": 0, "F": 1 }
+};
+
+// Construir mapas
+const regAddrMap = new Map();
+const regBankMap = new Map();
+for (const reg of picJson.registers) {
+    regAddrMap.set(reg.name.toUpperCase(), reg.address);
+    regBankMap.set(reg.name.toUpperCase(), reg.bank);
+}
+const bitFieldsMap = new Map();
+for (const [regName, bits] of Object.entries(picJson.bit_fields)) {
+    bitFieldsMap.set(regName.toUpperCase(), bits);
+}
+const W = picJson.special_constants.W;
+const F = picJson.special_constants.F;
+
+// ==========================  MODELO DE MEMORIA  ==========================
+const MEM_SIZE = 0x200;
+let memory = new Uint8Array(MEM_SIZE);
+let wreg = 0;
+let pc = 0;
+let stack = [];
+let runningInterval = null;
+const FLASH_SIZE = 0x2000;   // 8192 palabras de memoria flash
+let program = new Array(FLASH_SIZE).fill(null);   // Array indexado por dirección física
+
+// Estado de entradas
+let pendingPulses = { PORTA: {0:false,1:false}, PORTB:{0:false,1:false,2:false,3:false,4:false,5:false,6:false,7:false} };
+let analogValues = {0:0,1:0,2:0,3:0,5:0};
+
+// ======================== FUNCIÓN DE PARSEO DE NÚMEROS ========================
+function parseNumber(str) {
+    str = str.trim().toLowerCase();
+    if (str.startsWith('0x')) return parseInt(str, 16);
+    if (str.startsWith('b')) return parseInt(str.slice(1), 2);
+    if (str.startsWith("d'")) return parseInt(str.slice(2, -1), 10);
+    if (str.startsWith("h'")) return parseInt(str.slice(2, -1), 16);
+    if (!isNaN(parseInt(str, 10))) return parseInt(str, 10);
+    return NaN;
+}
+
+// Funciones básicas
+function readMem(addr) { return memory[addr & 0x1FF]; }
+function writeMem(addr, val) { memory[addr & 0x1FF] = val & 0xFF; }
+
+function setPC(newPc) {
+    pc = newPc & 0x1FFF;
+    writeMem(regAddrMap.get("PCL"), pc & 0xFF);
+    writeMem(regAddrMap.get("PCLATH"), (pc >> 8) & 0xFF);
+}
+
+function getEffectiveAddress(addr) {
+    if (addr === regAddrMap.get("INDF")) {
+        let fsr = readMem(regAddrMap.get("FSR"));
+        return fsr & 0x1FF;
+    }
+    return addr;
+}
+
+function getStatus() { return readMem(regAddrMap.get("STATUS")); }
+function setStatus(val) { writeMem(regAddrMap.get("STATUS"), val & 0xFF); }
+function updateStatusFlags(z, dc, c) {
+    let st = getStatus();
+    if (z !== undefined) { if (z) st |= (1<<2); else st &= ~(1<<2); }
+    if (dc !== undefined) { if (dc) st |= (1<<1); else st &= ~(1<<1); }
+    if (c !== undefined) { if (c) st |= (1<<0); else st &= ~(1<<0); }
+    setStatus(st);
+}
+function getC() { return getStatus() & 1; }
+
+// ======================== ACTUALIZACIÓN DE PUERTOS ========================
+function updatePORTA() {
+    let ansel = readMem(regAddrMap.get("ANSEL"));
+    let trisa = readMem(regAddrMap.get("TRISA"));
+    let portaVal = readMem(regAddrMap.get("PORTA"));
+    const analogPins = [0,1,2,3,5];
+    for (let pin of analogPins) {
+        let isAnalog = (ansel >> pin) & 1;
+        let isInput = (trisa >> pin) & 1;
+        if (isAnalog && isInput) {
+            let analogVal = analogValues[pin];
+            let digital = (analogVal > 512) ? 1 : 0;
+            if (pendingPulses.PORTA[pin]) digital = 1;
+            portaVal = (portaVal & ~(1<<pin)) | (digital << pin);
+        } else if (!isAnalog && isInput) {
+            if (pendingPulses.PORTA[pin]) {
+                portaVal = (portaVal & ~(1<<pin)) | (1<<pin);
+            } else {
+                portaVal = (portaVal & ~(1<<pin)) | (0 << pin);
+            }
+        } else {
+            pendingPulses.PORTA[pin] = false;
+        }
+    }
+    writeMem(regAddrMap.get("PORTA"), portaVal);
+}
+
+function updatePORTB() {
+    let trisb = readMem(regAddrMap.get("TRISB"));
+    let portbVal = readMem(regAddrMap.get("PORTB"));
+    for (let pin = 0; pin < 8; pin++) {
+        let isInput = (trisb >> pin) & 1;
+        if (isInput) {
+            if (pendingPulses.PORTB[pin]) {
+                portbVal = (portbVal & ~(1 << pin)) | (1 << pin);
+            } else {
+                portbVal = (portbVal & ~(1 << pin)) | (0 << pin);
+            }
+        } else {
+            pendingPulses.PORTB[pin] = false;
+        }
+    }
+    writeMem(regAddrMap.get("PORTB"), portbVal);
+}
+
+function checkInterrupt() {
+    let intcon = readMem(regAddrMap.get("INTCON"));
+    let gie = (intcon >> 7) & 1;
+    if (!gie) return false;
+    let flags = (intcon & 0x07);
+    if (flags !== 0) {
+        intcon &= 0x7F;
+        writeMem(regAddrMap.get("INTCON"), intcon);
+        stack.push(pc);
+        setPC(0x0004);
+        return true;
+    }
+    return false;
+}
+
+// ======================== ENSAMBLADOR DE DOS PASOS ========================
+function assemble(code) {
+    const lines = code.split(/\r?\n/);
+    const labels = new Map();
+    let currentAddr = 0;
+    const instructions = [];
+
+    // PRIMER PASO: recolectar etiquetas
+    for (let i = 0; i < lines.length; i++) {
+        let line = lines[i].split(';')[0].trim();
+        if (line === '' || line[0] === '#') continue;
+
+        const upper = line.toUpperCase();
+        if (upper.startsWith('ORG')) {
+            const parts = line.split(/\s+/);
+            if (parts.length >= 2) {
+                const orgVal = parseNumber(parts[1]);
+                if (!isNaN(orgVal)) currentAddr = orgVal;
+            }
+            continue;
+        }
+
+        let labelMatch = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*):/);
+        if (labelMatch) {
+            const label = labelMatch[1];
+            labels.set(label, currentAddr);
+            line = line.substring(line.indexOf(':') + 1).trim();
+            if (line === '') continue;
+        }
+
+        const upperLine = line.toUpperCase();
+        if (upperLine.startsWith('LIST') || upperLine.startsWith('EQU') ||
+            upperLine.startsWith('END') || upperLine.startsWith('INCLUDE')) {
+            continue;
+        }
+
+        currentAddr++;
+    }
+
+    // SEGUNDO PASO: generar instrucciones
+    currentAddr = 0;
+    for (let i = 0; i < lines.length; i++) {
+        let line = lines[i].split(';')[0].trim();
+        if (line === '' || line[0] === '#') continue;
+
+        const upper = line.toUpperCase();
+        if (upper.startsWith('ORG')) {
+            const parts = line.split(/\s+/);
+            if (parts.length >= 2) {
+                const orgVal = parseNumber(parts[1]);
+                if (!isNaN(orgVal)) currentAddr = orgVal;
+            }
+            continue;
+        }
+
+        let labelMatch = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*):/);
+        if (labelMatch) {
+            line = line.substring(line.indexOf(':') + 1).trim();
+            if (line === '') continue;
+        }
+
+        const upperLine = line.toUpperCase();
+        if (upperLine.startsWith('LIST') || upperLine.startsWith('EQU') ||
+            upperLine.startsWith('END') || upperLine.startsWith('INCLUDE')) {
+            continue;
+        }
+
+        const parts = line.split(/\s+/);
+        const mnemonic = parts[0].toUpperCase();
+        const operandsRaw = parts.slice(1).join(' ').trim();
+        const operandList = operandsRaw ? operandsRaw.split(',').map(s => s.trim()) : [];
+
+        let resolvedAddr = null;
+        if (mnemonic === 'CALL' || mnemonic === 'GOTO') {
+            const target = operandList[0];
+            if (labels.has(target)) {
+                resolvedAddr = labels.get(target);
+            } else {
+                const num = parseNumber(target);
+                if (!isNaN(num)) {
+                    resolvedAddr = num;
+                } else {
+                    throw new Error(`ETIQUETA NO ENCONTRADA: ${target} EN LÍNEA ${i+1}`);
+                }
+            }
+        }
+
+        let bank = null;
+        if (mnemonic === 'BANKSEL') {
+            const regName = operandList[0].toUpperCase();
+            if (regAddrMap.has(regName)) {
+                bank = regBankMap.get(regName);
+            } else {
+                throw new Error(`REGISTRO DESCONOCIDO EN BANKSEL: ${regName}`);
+            }
+        }
+
+        // Validar operandos
+        for (const op of operandList) {
+            const upperOp = op.toUpperCase();
+            if (regAddrMap.has(upperOp)) continue;
+            if (upperOp === 'W' || upperOp === 'F') continue;
+            if (!isNaN(parseNumber(upperOp))) continue;
+            if (labels.has(upperOp)) continue;
+            if (upperOp.match(/^(0X[0-9A-F]+|\d+|[Bb][01]+|0[0-7]+)$/)) continue;
+            throw new Error(`TOKEN DESCONOCIDO: ${op} EN LÍNEA ${i+1}`);
+        }
+
+        instructions.push({
+            mnemonic,
+            operands: operandsRaw,
+            address: currentAddr,
+            resolvedAddr,
+            bank
+        });
+        currentAddr++;
+    }
+
+    return instructions;
+}
+
+// ======================== EJECUCIÓN DE INSTRUCCIONES ========================
+function getRegOperand(regName) {
+    let upper = regName.toUpperCase();
+    if (regAddrMap.has(upper)) {
+        return regAddrMap.get(upper);
+    }
+    let num = parseNumber(regName);
+    if (!isNaN(num)) {
+        return num & 0x1FF;
+    }
+    throw new Error(`REGISTRO O DIRECCIÓN INVÁLIDA: ${regName}`);
+}
+
+function executeInstruction(inst) {
+    let mnem = inst.mnemonic;
+    let ops = inst.operands;
+    let parts = ops.split(',').map(s=>s.trim());
+    let f, d, bit, k, valf, res, newC, digitCarry, borrow, digitBorrow;
+    let flowChanged = false;
+
+    updatePORTA();
+    updatePORTB();
+
+    function readReg(addr) {
+        let eff = getEffectiveAddress(addr);
+        return readMem(eff);
+    }
+    function writeReg(addr, val) {
+        let eff = getEffectiveAddress(addr);
+        writeMem(eff, val);
+    }
+
+    switch(mnem) {
+        // ========== INSTRUCCIONES CON DESTINO OPCIONAL ==========
+        case 'ADDWF':
+        case 'ANDWF':
+        case 'COMF':
+        case 'DECF':
+        case 'DECFSZ':
+        case 'INCF':
+        case 'INCFSZ':
+        case 'IORWF':
+        case 'MOVF':
+        case 'RLF':
+        case 'RRF':
+        case 'SUBWF':
+        case 'SWAPF':
+        case 'XORWF': {
+            f = getRegOperand(parts[0]);
+            d = (parts.length >= 2) ? parts[1].toUpperCase() : 'F';
+            valf = readReg(f);
+            let resVal;
+            switch(mnem) {
+                case 'ADDWF': 
+                    resVal = wreg + valf; 
+                    digitCarry = ((wreg & 0xF) + (valf & 0xF)) > 0xF; 
+                    updateStatusFlags((resVal & 0xFF) == 0, digitCarry, resVal > 0xFF); 
+                    break;
+                case 'ANDWF': 
+                    resVal = wreg & valf; 
+                    updateStatusFlags(resVal == 0); 
+                    break;
+                case 'COMF':  
+                    resVal = (~valf) & 0xFF; 
+                    updateStatusFlags(resVal == 0); 
+                    break;
+                case 'DECF':  
+                    resVal = (valf - 1) & 0xFF; 
+                    updateStatusFlags(resVal == 0); 
+                    break;
+                case 'DECFSZ':
+                    resVal = (valf - 1) & 0xFF;
+                    updateStatusFlags(resVal == 0);
+                    if (resVal == 0) {
+                        setPC(pc + 2);   // saltar la siguiente instrucción
+                        flowChanged = true;
+                    }
+                    break;
+                case 'INCF':  
+                    resVal = (valf + 1) & 0xFF; 
+                    updateStatusFlags(resVal == 0); 
+                    break;
+                case 'INCFSZ':
+                    resVal = (valf + 1) & 0xFF;
+                    updateStatusFlags(resVal == 0);
+                    if (resVal == 0) {
+                        setPC(pc + 2);   // saltar la siguiente instrucción
+                        flowChanged = true;
+                    }
+                    break;
+                case 'IORWF': 
+                    resVal = wreg | valf; 
+                    updateStatusFlags(resVal == 0); 
+                    break;
+                case 'MOVF':  
+                    resVal = valf; 
+                    updateStatusFlags(resVal == 0); 
+                    break;
+                case 'RLF':   
+                    newC = (valf >> 7) & 1; 
+                    resVal = ((valf << 1) | getC()) & 0xFF; 
+                    updateStatusFlags(false, false, newC); 
+                    break;
+                case 'RRF':   
+                    newC = valf & 1; 
+                    resVal = ((valf >> 1) | (getC() << 7)) & 0xFF; 
+                    updateStatusFlags(false, false, newC); 
+                    break;
+                case 'SUBWF': 
+                    resVal = valf - wreg; 
+                    borrow = wreg > valf; 
+                    digitBorrow = ((valf & 0xF) - (wreg & 0xF)) < 0; 
+                    updateStatusFlags(resVal == 0, !digitBorrow, !borrow); 
+                    resVal &= 0xFF; 
+                    break;
+                case 'SWAPF': 
+                    resVal = ((valf << 4) & 0xF0) | ((valf >> 4) & 0x0F); 
+                    break;
+                case 'XORWF': 
+                    resVal = wreg ^ valf; 
+                    updateStatusFlags(resVal == 0); 
+                    break;
+            }
+            resVal &= 0xFF;
+            if (d === 'W') wreg = resVal;
+            else writeReg(f, resVal);
+            break;
+        }
+
+        // ========== INSTRUCCIONES LITERALES ==========
+        case 'ADDLW':
+            k = parseNumber(parts[0]);
+            res = wreg + k;
+            digitCarry = ((wreg & 0xF) + (k & 0xF)) > 0xF;
+            updateStatusFlags((res & 0xFF) == 0, digitCarry, res > 0xFF);
+            wreg = res & 0xFF;
+            break;
+        case 'ANDLW':
+            wreg = wreg & parseNumber(parts[0]);
+            updateStatusFlags(wreg == 0);
+            break;
+        case 'IORLW':
+            wreg = wreg | parseNumber(parts[0]);
+            updateStatusFlags(wreg == 0);
+            break;
+        case 'MOVLW':
+            wreg = parseNumber(parts[0]);
+            break;
+        case 'RETLW':
+            wreg = parseNumber(parts[0]);
+            if (stack.length) setPC(stack.pop());
+            else setPC(0);
+            flowChanged = true;
+            break;
+        case 'SUBLW':
+            k = parseNumber(parts[0]);
+            res = k - wreg;
+            borrow = wreg > k;
+            digitBorrow = ((k & 0xF) - (wreg & 0xF)) < 0;
+            updateStatusFlags(res == 0, !digitBorrow, !borrow);
+            wreg = res & 0xFF;
+            break;
+        case 'XORLW':
+            wreg = wreg ^ parseNumber(parts[0]);
+            updateStatusFlags(wreg == 0);
+            break;
+
+        // ========== INSTRUCCIONES DE BIT ==========
+        case 'BCF':
+        case 'BSF':
+        case 'BTFSC':
+        case 'BTFSS':
+            f = getRegOperand(parts[0]);
+            bit = parseNumber(parts[1]);
+            if (mnem === 'BCF') writeReg(f, readReg(f) & ~(1 << bit));
+            else if (mnem === 'BSF') writeReg(f, readReg(f) | (1 << bit));
+            else if (mnem === 'BTFSC') {
+                if (!((readReg(f) >> bit) & 1)) {
+                    setPC(pc + 2);
+                    flowChanged = true;
+                }
+            }
+            else if (mnem === 'BTFSS') {
+                if (((readReg(f) >> bit) & 1)) {
+                    setPC(pc + 2);
+                    flowChanged = true;
+                }
+            }
+            break;
+
+        // ========== CONTROL DE FLUJO ==========
+        case 'GOTO':
+            setPC(inst.resolvedAddr);
+            flowChanged = true;
+            break;
+        case 'CALL':
+            if (stack.length >= 8) throw new Error("STACK OVERFLOW");
+            stack.push(pc + 1);
+            setPC(inst.resolvedAddr);
+            flowChanged = true;
+            break;
+        case 'RETURN':
+            if (stack.length) setPC(stack.pop());
+            else setPC(0);
+            flowChanged = true;
+            break;
+        case 'RETFIE':
+            if (stack.length) setPC(stack.pop());
+            else setPC(0);
+            let intcon = readMem(regAddrMap.get("INTCON"));
+            intcon |= 0x80;
+            writeMem(regAddrMap.get("INTCON"), intcon);
+            flowChanged = true;
+            break;
+
+        // ========== OTRAS ==========
+        case 'CLRF':
+            f = getRegOperand(parts[0]);
+            writeReg(f, 0);
+            updateStatusFlags(true);
+            break;
+        case 'CLRW':
+            wreg = 0;
+            updateStatusFlags(true);
+            break;
+        case 'MOVWF':
+            f = getRegOperand(parts[0]);
+            writeReg(f, wreg);
+            break;
+        case 'NOP':
+            break;
+        case 'BANKSEL':
+            let st = getStatus();
+            st = (st & 0x9F) | ((inst.bank & 3) << 5);
+            setStatus(st);
+            break;
+        default:
+            throw new Error(`INSTRUCCIÓN NO SOPORTADA: ${mnem}`);
+    }
+    return flowChanged;
+}
+
+// ======================== FUNCIONES DE CONTROL ========================
+function loadProgram(prog) {
+    // prog es el array de instrucciones con propiedad 'address'
+    // Crear nuevo array de memoria flash (limpio)
+    let newProgram = new Array(FLASH_SIZE).fill(null);
+    for (let inst of prog) {
+        if (inst.address >= 0 && inst.address < FLASH_SIZE) {
+            newProgram[inst.address] = inst;
+        } else {
+            showMsg(`ADVERTENCIA: instrucción fuera de rango en dirección 0x${inst.address.toString(16)}`);
+        }
+    }
+    program = newProgram;
+    resetPIC();               // Resetear estado del CPU (pero mantiene program)
+    setPC(0);
+    updateUIControls();
+    showMsg(`PROGRAMA CARGADO: ${prog.length} INSTRUCCIONES en memoria flash.`);
+}
+
+function step() {
+    // Verificar si hay programa (no necesario, program siempre tiene tamaño fijo)
+    if (pc >= FLASH_SIZE) {
+        showMsg("FIN DE PROGRAMA: PC fuera de rango.");
+        stopRun();
+        return;
+    }
+
+    // Si la dirección actual no contiene instrucción, tratamos como NOP
+    let inst = program[pc];
+    if (inst === null) {
+        setPC(pc + 1);
+        updateUIControls();
+        updateMemViewer();
+        return;
+    }
+
+    try {
+        // Verificar interrupciones antes de ejecutar
+        if (checkInterrupt()) {
+            updateUIControls();
+            return;
+        }
+
+        let flowChanged = executeInstruction(inst);
+        if (!flowChanged) setPC(pc + 1);
+        updateUIControls();
+        updateMemViewer();
+    } catch (e) {
+        showMsg(`ERROR: ${e.message}`);
+        if (runningInterval) clearInterval(runningInterval);
+    }
+}
+
+function runContinuous() {
+    if (runningInterval) clearInterval(runningInterval);
+    let speed = parseInt(document.getElementById("speedSelect").value);
+    let delay = 1000 / speed;
+    runningInterval = setInterval(() => {
+        if (pc >= FLASH_SIZE) {
+            stopRun();
+            showMsg("EJECUCIÓN DETENIDA: FIN DE PROGRAMA");
+        } else {
+            step();
+        }
+    }, delay);
+}
+
+function stopRun() { 
+    if(runningInterval) clearInterval(runningInterval); 
+    runningInterval=null; 
+}
+
+function resetPIC() {
+    for(let i=0; i<MEM_SIZE; i++) memory[i]=0;
+    writeMem(regAddrMap.get("STATUS"), 0x18);
+    writeMem(regAddrMap.get("OPTION_REG"), 0xFF);
+    writeMem(regAddrMap.get("TRISA"), 0xFF);
+    writeMem(regAddrMap.get("TRISB"), 0xFF);
+    writeMem(regAddrMap.get("TRISC"), 0xFF);
+    writeMem(regAddrMap.get("TRISD"), 0xFF);
+    writeMem(regAddrMap.get("TRISE"), 0x0F);
+    writeMem(regAddrMap.get("PCON"), 0);
+    writeMem(regAddrMap.get("OSCCON"), 0x70);
+    writeMem(regAddrMap.get("ANSEL"), 0);
+    writeMem(regAddrMap.get("ANSELH"), 0);
+    wreg = 0;
+    setPC(0);
+    stack = [];
+    pendingPulses = { PORTA: {0:false,1:false}, PORTB:{0:false,1:false,2:false,3:false,4:false,5:false,6:false,7:false} };
+    for(let pin of [0,1,2,3,5]) analogValues[pin]=0;
+    updatePORTA();
+    updatePORTB();
+    updateUIControls();
+    updateMemViewer();
+    showMsg("RESET APLICADO.");
+}
+
+// ======================== ACTUALIZACIÓN DE INTERFAZ ========================
+function updateUIControls() {
+    document.getElementById("wregVal").innerText = "0x"+wreg.toString(16).padStart(2,'0');
+    document.getElementById("pcVal").innerText = "0x"+pc.toString(16).padStart(4,'0');
+    let status = getStatus();
+    document.getElementById("statusHex").innerText = "0x"+status.toString(16).padStart(2,'0');
+    document.getElementById("fsrVal").innerText = "0x"+readMem(regAddrMap.get("FSR")).toString(16).padStart(2,'0');
+    document.getElementById("pclathVal").innerText = "0x"+readMem(regAddrMap.get("PCLATH")).toString(16).padStart(2,'0');
+    let bitsHtml = "";
+    let statusBits = bitFieldsMap.get("STATUS");
+    if(statusBits) {
+        for(let b of statusBits) {
+            let val = (status>>b.position)&1;
+            bitsHtml += `<div class="bit ${val?'true':''}">${b.name}=${val}</div>`;
+        }
+    }
+    document.getElementById("statusBits").innerHTML = bitsHtml;
+    let porta = readMem(regAddrMap.get("PORTA"));
+    let portb = readMem(regAddrMap.get("PORTB"));
+    let portc = readMem(regAddrMap.get("PORTC"));
+    let portd = readMem(regAddrMap.get("PORTD"));
+    document.getElementById("portaValHex").innerText="0x"+porta.toString(16).padStart(2,'0');
+    document.getElementById("portbValHex").innerText="0x"+portb.toString(16).padStart(2,'0');
+    document.getElementById("portcValHex").innerText="0x"+portc.toString(16).padStart(2,'0');
+    document.getElementById("portdValHex").innerText="0x"+portd.toString(16).padStart(2,'0');
+    function updateLeds(portVal, containerId) {
+        let container = document.getElementById(containerId);
+        container.innerHTML="";
+        for(let i=0;i<8;i++){ let led=document.createElement("div"); led.className="led"+( (portVal>>i)&1 ? " on" : ""); container.appendChild(led); }
+    }
+    updateLeds(porta,"ledsPortA");
+    updateLeds(portb,"ledsPortB");
+    updateLeds(portc,"ledsPortC");
+    updateLeds(portd,"ledsPortD");
+    document.getElementById("sevenSeg").innerHTML = (portd & 0x0F);
+}
+
+function updateMemViewer() {
+    let addrTxt = document.getElementById("memAddr").value;
+    let addr = parseInt(addrTxt,16);
+    if(isNaN(addr)) addr=0x20;
+    let val = readMem(addr & 0x1FF);
+    document.getElementById("memDisplay").innerHTML = `[0x${addr.toString(16).padStart(3,'0')}] = 0x${val.toString(16).padStart(2,'0')}`;
+}
+
+function writeMemFromUI() {
+    let addrTxt = document.getElementById("memAddr").value;
+    let valTxt = document.getElementById("memValue").value;
+    let addr = parseInt(addrTxt,16);
+    let val = parseInt(valTxt,16);
+    if(!isNaN(addr) && !isNaN(val)) { writeMem(addr&0x1FF, val&0xFF); updateMemViewer(); updateUIControls(); }
+}
+
+function showMsg(msg) { document.getElementById("msgBox").innerHTML = `💬 ${msg}`; }
+
+// ======================== BOTONES VIRTUALES ========================
+function setupVirtualButtons() {
+    document.querySelectorAll(".virt-btn").forEach(btn => {
+        const port = btn.getAttribute("data-port");
+        const pin = parseInt(btn.getAttribute("data-pin"));
+
+        const press = (e) => {
+            e.preventDefault();
+            pendingPulses[port][pin] = true;
+            if(port === "PORTA") updatePORTA(); else updatePORTB();
+            updateUIControls();
+        };
+        const release = (e) => {
+            e.preventDefault();
+            pendingPulses[port][pin] = false;
+            if(port === "PORTA") updatePORTA(); else updatePORTB();
+            updateUIControls();
+        };
+
+        btn.addEventListener("mousedown", press);
+        btn.addEventListener("mouseup", release);
+        btn.addEventListener("mouseleave", release);
+        btn.addEventListener("touchstart", press, {passive: false});
+        btn.addEventListener("touchend", release);
+        btn.addEventListener("touchcancel", release);
+    });
+}
+
+function setupAnalogSliders() {
+    const pins = [0,1,2,3,5];
+    for(let pin of pins) {
+        let slider = document.getElementById(`anaRA${pin}`);
+        let span = document.getElementById(`anaRA${pin}Val`);
+        slider.addEventListener("input",(e)=>{
+            let val = parseInt(e.target.value);
+            analogValues[pin] = val;
+            span.innerText = val;
+            updatePORTA();
+            updateUIControls();
+        });
+    }
+}
+
+// ======================== EDITOR Y EJEMPLOS ========================
+let editor;
+const examples = {
+    counter: `; ============================================================
+;   EJEMPLO: CONTADOR BINARIO EN PORTB + BOTÓN VIRTUAL RA0
+;   CADA VEZ QUE SE PULSA RA0, INCREMENTA PORTB
+; ============================================================
+    LIST    P=16F887
+    #INCLUDE P16F887.INC
+
+    ORG     0X0000
+    GOTO    MAIN
+
+    ORG     0X0004
+    RETFIE
+
+MAIN:
+    BANKSEL TRISB
+    CLRF    TRISB
+    BANKSEL PORTB
+    CLRF    PORTB
+
+    BANKSEL TRISA
+    BSF     TRISA, 0
+    BANKSEL PORTA
+    CLRF    PORTA
+
+LOOP:
+    BTFSC   PORTA, 0
+    CALL    INCREMENTAR
+    GOTO    LOOP
+
+INCREMENTAR:
+    BANKSEL PORTB
+    INCF    PORTB, F
+    RETURN
+
+    END`,
+
+    blink: `; ============================================================
+;   EJEMPLO: PARPADEO DE LED EN PORTB,0 CADA 500 MS
+;   SE UTILIZA UN CONTADOR EN SOFTWARE
+; ============================================================
+    LIST    P=16F887
+    #INCLUDE P16F887.INC
+
+    ORG     0X0000
+    GOTO    MAIN
+
+    ORG     0X0004
+    RETFIE
+
+MAIN:
+    BANKSEL TRISB
+    CLRF    TRISB          ; TODO PORTB COMO SALIDA
+    BANKSEL PORTB
+    CLRF    PORTB
+
+LOOP:
+    BSF     PORTB, 0       ; ENCIENDE LED
+    CALL    RETARDO
+    BCF     PORTB, 0       ; APAGA LED
+    CALL    RETARDO
+    GOTO    LOOP
+
+RETARDO:
+    ; RETARDO APROXIMADO (SIMULACIÓN)
+    MOVLW   0XFF
+    MOVWF   0X20
+    MOVLW   0XFF
+    MOVWF   0X21
+RET1:
+    DECFSZ  0X20, F
+    GOTO    RET1
+    DECFSZ  0X21, F
+    GOTO    RET1
+    RETURN
+
+    END`,
+
+    button_led: `; ============================================================
+;   EJEMPLO: BOTÓN EN RB0 ENCIENDE LED EN RB1
+;   CON ANTIRREBOTE SIMULADO POR EL PROPIO SIMULADOR
+; ============================================================
+    LIST    P=16F887
+    #INCLUDE P16F887.INC
+
+    ORG     0X0000
+    GOTO    MAIN
+
+    ORG     0X0004
+    RETFIE
+
+MAIN:
+    BANKSEL TRISB
+    CLRF    TRISB          ; TODO PORTB SALIDA
+    BSF     TRISB, 0       ; RB0 COMO ENTRADA
+    BANKSEL PORTB
+    CLRF    PORTB
+
+LOOP:
+    BTFSC   PORTB, 0       ; SI RB0=0 (NO PULSADO) SALTA
+    BSF     PORTB, 1       ; ENCIENDE LED EN RB1
+    BTFSS   PORTB, 0
+    BCF     PORTB, 1       ; APAGA LED EN RB1
+    GOTO    LOOP
+
+    END`
+};
+
+function initEditor() {
+    const textarea = document.getElementById("codeEditor");
+    editor = CodeMirror.fromTextArea(textarea, {
+        lineNumbers: true, mode: "gas", theme: "dracula", indentUnit: 4, tabSize: 4,
+        lineWrapping: true, matchBrackets: true
+    });
+    editor.setValue(examples.counter);
+    editor.refresh();
+}
+
+// ======================== EVENTOS UI ========================
+document.getElementById("assembleBtn").onclick = ()=>{ try{ let prog = assemble(editor.getValue()); loadProgram(prog); }catch(e){ showMsg("ERROR ENSAMBLADO: "+e.message); } };
+document.getElementById("stepBtn").onclick = ()=>{ stopRun(); step(); };
+document.getElementById("runBtn").onclick = ()=>{ stopRun(); runContinuous(); };
+document.getElementById("stopBtn").onclick = ()=>{ stopRun(); showMsg("EJECUCIÓN DETENIDA."); };
+document.getElementById("resetBtn").onclick = ()=>{ stopRun(); resetPIC(); if(program.length) setPC(0); updateUIControls(); };
+document.getElementById("readMemBtn").onclick = updateMemViewer;
+document.getElementById("writeMemBtn").onclick = writeMemFromUI;
+document.getElementById("loadExampleBtn").onclick = () => {
+    const selected = document.getElementById("exampleSelect").value;
+    editor.setValue(examples[selected]);
+    showMsg("EJEMPLO CARGADO. PRESIONA 'ENSAMBLAR/CARGAR'.");
+};
+document.getElementById("clearEditorBtn").onclick = ()=>{ editor.setValue(""); showMsg("EDITOR LIMPIADO."); };
+
+// ======================== INICIALIZACIÓN ========================
+resetPIC();
+setupVirtualButtons();
+setupAnalogSliders();
+initEditor();
+setTimeout(()=>{ document.getElementById("assembleBtn").click(); }, 200);
+</script>
+</body>
+</html>
