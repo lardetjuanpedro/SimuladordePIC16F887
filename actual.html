@@ -1,0 +1,2803 @@
+<!-- =============================================================================
+  MPLAB SIM RETRO – PIC16F887 (Parte 6 final) - Fragmento 1 de 4
+  =============================================================================
+  Este fragmento contiene:
+  1. Estructura HTML principal (doctype, head, body)
+  2. Estilos CSS completos para el simulador retro (temas, protoboard, ventanas)
+  3. Plantilla de definiciones de registros P16F887.INC
+  4. Clase WindowManager (gestor de ventanas al estilo Windows 2000)
+  5. Clase Assembler (ensamblador MPASM simulado que soporta macros, CBLOCK, EQU, etc.)
+  6. Clase PICEmulator (emulador del PIC16F887) – constructor, reset, memoria, lectura de puertos
+  ============================================================================= -->
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MPLAB SIM RETRO – PIC16F887 (Parte 6 final)</title>
+
+    <!-- ========== CODEMIRROR: Editor de código con resaltado Assembly ========== -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.12/codemirror.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.12/theme/dracula.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.12/codemirror.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.12/mode/gas/gas.min.js"></script>
+
+    <style>
+        /* ========== RESET GLOBAL ========== */
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        /* ========== CUERPO: Tema clásico Windows 2000 ========== */
+        body {
+            background: #ECE9D8;
+            font-family: Tahoma, Arial, sans-serif;
+            font-size: 12px;
+            color: #000;
+            overflow: hidden;
+            height: 100vh;
+            user-select: none;
+        }
+
+        /* ========== BARRA DE MENÚ SUPERIOR ========== */
+        .menu-bar {
+            background: #ECE9D8;
+            border-bottom: 1px solid #ACA899;
+            padding: 2px 4px;
+            display: flex;
+            gap: 4px;
+            align-items: center;
+            height: 24px;
+            z-index: 9999;
+            position: relative;
+        }
+
+        .menu-bar ul {
+            list-style: none;
+            display: flex;
+            gap: 2px;
+        }
+
+        .menu-bar li {
+            padding: 2px 10px;
+            cursor: pointer;
+            border: 1px solid transparent;
+            font-weight: normal;
+            color: #000;
+        }
+
+        .menu-bar li:hover {
+            background: #316AC5;
+            color: white;
+            border-color: #316AC5;
+        }
+
+        /* ========== ESCRITORIO (fondo gris) ========== */
+        #desktop {
+            position: relative;
+            width: 100%;
+            height: calc(100vh - 28px);
+            background: #808080;
+            overflow: auto;
+        }
+
+        /* ========== VENTANAS (estilo clásico) ========== */
+        .window {
+            position: absolute;
+            min-width: 250px;
+            min-height: 100px;
+            background: #ECE9D8;
+            border: 2px outset #ECE9D8;
+            box-shadow: 2px 2px 5px rgba(0, 0, 0, 0.3);
+            display: flex;
+            flex-direction: column;
+            resize: both;
+            overflow: hidden;
+        }
+
+        .window.active {
+            z-index: 1000;
+        }
+
+        .window.inactive {
+            z-index: 100;
+        }
+
+        /* ========== BARRA DE TÍTULO (azul degradado clásico) ========== */
+        .title-bar {
+            background: linear-gradient(180deg, #0A246A 0%, #3A6EA5 100%);
+            color: white;
+            font-weight: bold;
+            padding: 3px 6px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: move;
+            font-size: 12px;
+        }
+
+        .title-text {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .controls {
+            display: flex;
+            gap: 2px;
+        }
+
+        .title-bar button {
+            width: 20px;
+            height: 20px;
+            background: #ECE9D8;
+            border: 1px outset;
+            font-family: Tahoma;
+            font-size: 10px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: black;
+        }
+
+        .title-bar button:active {
+            border-style: inset;
+        }
+
+        /* ========== CONTENIDO DE VENTANAS ========== */
+        .content {
+            flex: 1;
+            padding: 6px;
+            overflow: auto;
+            background: #FFF;
+            border-top: 1px solid #ACA899;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+        }
+
+        /* ========== BOTONES RETRO ========== */
+        .btn {
+            background: #ECE9D8;
+            border: 1px outset;
+            padding: 2px 10px;
+            font-family: Tahoma;
+            font-size: 11px;
+            cursor: pointer;
+        }
+
+        .btn:active {
+            border-style: inset;
+        }
+
+        /* ========== SALIDA DE COMPILACIÓN (tipo terminal) ========== */
+        .build-output {
+            background: #000;
+            color: #0f0;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            padding: 4px;
+            white-space: pre-wrap;
+            height: 100%;
+        }
+
+        /* ========== PROTOBOARD: Tema oscuro ========== */
+        .proto-layout {
+            display: flex;
+            gap: 15px;
+            padding: 10px;
+            background: #2d2d2d;
+            color: #ccc;
+        }
+
+        /* ========== MÓDULO PIC EN LA PROTOBOARD ========== */
+        .pic-module {
+            flex: 1;
+            background: #1a1a1a;
+            border: 1px solid #555;
+            border-radius: 8px;
+            padding: 8px;
+        }
+
+        .pic-chip {
+            display: grid;
+            grid-template-columns: repeat(10, 32px);
+            grid-template-rows: repeat(4, 22px);
+            justify-content: center;
+            gap: 2px;
+            margin-bottom: 5px;
+        }
+
+        .pin {
+            font-family: monospace;
+            font-size: 9px;
+            background: #333;
+            color: #fff;
+            text-align: center;
+            line-height: 22px;
+            border: 1px solid #666;
+            border-radius: 2px;
+        }
+
+        .pin.high {
+            background: #ff9;
+            color: #000;
+        }
+
+        .pin.low {
+            background: #444;
+            color: #aaa;
+        }
+
+        /* ========== CAJAS DE PERIFÉRICOS ========== */
+        .peripheral-box {
+            border: 1px solid #666;
+            margin-top: 8px;
+            padding: 5px;
+            background: #222;
+            border-radius: 4px;
+        }
+
+        .peripheral-box h4 {
+            margin: 0 0 4px;
+            font-size: 11px;
+            color: #eee;
+        }
+
+        /* ========== LEDs VIRTUALES ========== */
+        .led-row {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .led-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .led {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #444;
+            box-shadow: 0 0 5px #000;
+        }
+
+        .led.on {
+            background: #f00;
+            box-shadow: 0 0 10px red;
+        }
+
+        /* ========== DISPLAY 7 SEGMENTOS ========== */
+        .sevenseg {
+            display: flex;
+            gap: 4px;
+            justify-content: center;
+            font-family: 'Courier New';
+            font-size: 18px;
+            background: #111;
+            padding: 3px 6px;
+            border-radius: 4px;
+        }
+
+        /* ========== LCD VIRTUAL 16x2 ========== */
+        .lcd-virtual {
+            background: #222;
+            border: 2px solid #666;
+            padding: 6px;
+            margin-top: 6px;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 13px;
+            letter-spacing: 2px;
+            min-height: 50px;
+        }
+
+        /* ========== BOTONES VIRTUALES ========== */
+        .btn-virt {
+            padding: 4px 10px;
+            background: #444;
+            color: #fff;
+            border: 1px outset #666;
+            cursor: pointer;
+            font-size: 10px;
+        }
+
+        .btn-virt:active {
+            border-style: inset;
+        }
+
+        /* ========== VENTANAS DE DEPURACIÓN ========== */
+        .mem-grid {
+            display: grid;
+            grid-template-columns: repeat(16, 40px);
+            gap: 1px;
+            font-size: 11px;
+        }
+
+        .mem-cell {
+            background: #f0f0f0;
+            border: 1px solid #ccc;
+            text-align: center;
+            padding: 1px 0;
+            cursor: pointer;
+            font-family: monospace;
+        }
+
+        .mem-cell:hover {
+            background: #c0e0ff;
+        }
+
+        .reg-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .reg-table td,
+        .reg-table th {
+            border: 1px solid #ccc;
+            padding: 2px 5px;
+            font-size: 11px;
+        }
+
+        .bit-group {
+            display: flex;
+            gap: 2px;
+            flex-wrap: wrap;
+            margin: 2px 0;
+        }
+
+        .bit-item {
+            background: #ddd;
+            padding: 1px 4px;
+            border-radius: 3px;
+            font-size: 10px;
+        }
+
+        .bit-item.set {
+            background: #8f8;
+        }
+
+        .stack-list {
+            list-style: none;
+        }
+
+        .stack-list li {
+            font-family: monospace;
+            background: #f5f5f5;
+            margin: 2px 0;
+            padding: 2px 6px;
+            border-radius: 3px;
+        }
+
+        canvas {
+            border: 1px solid #999;
+        }
+
+        .CodeMirror-lint-markers {
+            width: 16px;
+        }
+
+        /* ========== MODO MÓVIL (pantallas hasta 768px) ========== */
+        @media (max-width: 768px) {
+            #desktop {
+                display: flex !important;
+                flex-direction: column !important;
+                overflow-y: auto !important;
+                padding: 10px;
+                height: calc(100vh - 28px);
+                background: #808080;
+            }
+
+            .window {
+                position: relative !important;
+                left: auto !important;
+                top: auto !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                min-width: unset !important;
+                min-height: unset;
+                height: auto !important;
+                margin-bottom: 15px;
+                resize: none;
+                box-shadow: 0 0 5px rgba(0, 0, 0, 0.2);
+                border: 1px solid #555;
+                display: flex !important;
+                flex-direction: column;
+            }
+
+            .window .content {
+                flex: 1;
+                max-height: 500px;
+                /* Limita la altura de cada ventana */
+                overflow-y: auto;
+            }
+
+            .window .title-bar {
+                cursor: default;
+                /* Elimina el icono de arrastre */
+            }
+
+            .window .title-bar .controls {
+                display: none;
+                /* Oculta botones de minimizar/maximizar/cerrar */
+            }
+
+            /* Opcional: mostrar solo el título sin controles */
+            .window .title-text {
+                font-size: 14px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <!-- ========== BARRA DE MENÚ ========== -->
+    <div class="menu-bar">
+        <ul>
+            <li id="mnu-archivo">Archivo</li>
+            <li id="mnu-ventanas">Ventanas</li>
+            <li id="mnu-simulacion">Simulación</li>
+            <li id="mnu-ayuda">Ayuda</li>
+        </ul>
+    </div>
+
+    <!-- ========== ESCRITORIO DONDE SE CREAN LAS VENTANAS ========== -->
+    <div id="desktop"></div>
+
+    <!-- ========== PLANTILLA OCULTA PARA VENTANAS ========== -->
+    <template id="win-template">
+        <div class="window inactive">
+            <div class="title-bar">
+                <span class="title-text"></span>
+                <div class="controls">
+                    <button class="minimize">_</button>
+                    <button class="maximize">□</button>
+                    <button class="close">X</button>
+                </div>
+            </div>
+            <div class="content"></div>
+        </div>
+    </template>
+
+    <script>
+        // =============================================================================
+        // SECCIÓN 1: DEFINICIÓN DE REGISTROS DEL PIC16F887 (P16F887.INC SIMULADO)
+        // =============================================================================
+        // Este bloque simula el archivo de cabecera estándar de Microchip.
+        // Contiene todas las direcciones de registros y bits utilizados por el ensamblador.
+        // =============================================================================
+        const P16F887_INC = `
+;***** P16F887.INC **********************************************
+; Registros de propósito especial (SFR) - Banco 0
+INDF       EQU 0x00    ; Registro indirecto (no físico)
+TMR0       EQU 0x01    ; Timer 0
+PCL        EQU 0x02    ; Contador de programa (byte bajo)
+STATUS     EQU 0x03    ; Registro de estado
+FSR        EQU 0x04    ; Registro de selección de dirección indirecta
+PORTA      EQU 0x05    ; Puerto A (incluye entradas analógicas)
+PORTB      EQU 0x06    ; Puerto B (incluye pull-ups e interrupciones)
+PORTC      EQU 0x07    ; Puerto C
+PORTD      EQU 0x08    ; Puerto D
+PORTE      EQU 0x09    ; Puerto E (3 bits)
+PCLATH     EQU 0x0A    ; Byte alto del PC para escritura
+INTCON     EQU 0x0B    ; Control de interrupciones
+PIR1       EQU 0x0C    ; Registro de flags de interrupción periféricos 1
+PIR2       EQU 0x0D    ; Registro de flags de interrupción periféricos 2
+TMR1L      EQU 0x0E    ; Timer 1 byte bajo
+TMR1H      EQU 0x0F    ; Timer 1 byte alto
+T1CON      EQU 0x10    ; Control del Timer 1
+TMR2       EQU 0x11    ; Timer 2
+T2CON      EQU 0x12    ; Control del Timer 2
+SSPBUF     EQU 0x13    ; Buffer serie SSP
+SSPCON     EQU 0x14    ; Control SSP
+CCPR1L     EQU 0x15    ; Captura/Comparación/PWM 1 byte bajo
+CCPR1H     EQU 0x16    ; Captura/Comparación/PWM 1 byte alto
+CCP1CON    EQU 0x17    ; Control CCP1
+RCSTA      EQU 0x18    ; Estado y control de recepción USART
+TXREG      EQU 0x19    ; Registro de transmisión USART
+RCREG      EQU 0x1A    ; Registro de recepción USART
+CCPR2L     EQU 0x1B    ; Captura/Comparación/PWM 2 byte bajo
+CCPR2H     EQU 0x1C    ; Captura/Comparación/PWM 2 byte alto
+CCP2CON    EQU 0x1D    ; Control CCP2
+ADRESH     EQU 0x1E    ; Resultado ADC byte alto
+ADCON0     EQU 0x1F    ; Control ADC 0
+
+; Registros - Banco 1 (dirección base + 0x80)
+OPTION_REG EQU 0x81    ; Opciones del timer 0 y pull-ups
+TRISA      EQU 0x85    ; Dirección de datos del Puerto A
+TRISB      EQU 0x86    ; Dirección de datos del Puerto B
+TRISC      EQU 0x87    ; Dirección de datos del Puerto C
+TRISD      EQU 0x88    ; Dirección de datos del Puerto D
+TRISE      EQU 0x89    ; Dirección de datos del Puerto E
+PIE1       EQU 0x8C    ; Habilitación de interrupciones periféricos 1
+PIE2       EQU 0x8D    ; Habilitación de interrupciones periféricos 2
+PCON       EQU 0x8E    ; Control de power-up
+OSCCON     EQU 0x8F    ; Control del oscilador
+OSCTUNE    EQU 0x90    ; Ajuste fino del oscilador
+SSPCON2    EQU 0x91    ; Control SSP 2 (I2C)
+PR2        EQU 0x92    ; Periodo del Timer 2
+SSPADD     EQU 0x93    ; Dirección SSP (I2C esclavo)
+SSPMSK     EQU 0x93    ; Máscara SSP (misma dirección)
+SSPSTAT    EQU 0x94    ; Estado SSP
+WPUB       EQU 0x95    ; Pull-ups débiles del Puerto B
+IOCB       EQU 0x96    ; Interrupción por cambio en Puerto B
+VRCON      EQU 0x97    ; Control del comparador de voltaje
+TXSTA      EQU 0x98    ; Estado y control de transmisión USART
+SPBRG      EQU 0x99    ; Generador de baudios (byte bajo)
+SPBRGH     EQU 0x9A    ; Generador de baudios (byte alto)
+PWM1CON    EQU 0x9B    ; Control PWM mejorado
+ECCPAS     EQU 0x9C    ; Control de auto-shutdown ECCP
+PSTRCON    EQU 0x9D    ; Control de dirección PWM
+ADRESL     EQU 0x9E    ; Resultado ADC byte bajo
+ADCON1     EQU 0x9F    ; Control ADC 1
+
+; Registros - Banco 2
+WDTCON     EQU 0x105   ; Control del Watchdog
+CM1CON0    EQU 0x107   ; Control comparador 1
+CM2CON0    EQU 0x108   ; Control comparador 2
+CM2CON1    EQU 0x109   ; Control comparador 2 (1)
+EEDATA     EQU 0x10C   ; Dato EEPROM
+EEADR      EQU 0x10D   ; Dirección EEPROM
+EEDATH     EQU 0x10E   ; Dato EEPROM alto (no usado en 887)
+EEADRH     EQU 0x10F   ; Dirección EEPROM alta (no usado en 887)
+
+; Registros - Banco 3
+SRCON      EQU 0x185   ; Control del SR Latch
+BAUDCTL    EQU 0x187   ; Control de baudios (extendido)
+ANSEL      EQU 0x188   ; Selección de canales analógicos (bajo)
+ANSELH     EQU 0x189   ; Selección de canales analógicos (alto)
+EECON1     EQU 0x18C   ; Control de EEPROM 1
+EECON2     EQU 0x18D   ; Control de EEPROM 2 (no físico)
+
+; ========== BITS DEL REGISTRO STATUS ==========
+C          EQU 0       ; Carry / Borrow
+DC         EQU 1       ; Digit Carry
+Z          EQU 2       ; Zero
+NOT_PD     EQU 3       ; Power-down (negado)
+NOT_TO     EQU 4       ; Timeout (negado)
+RP0        EQU 5       ; Bit de selección de banco 0
+RP1        EQU 6       ; Bit de selección de banco 1
+IRP        EQU 7       ; Bit de selección de banco indirecto
+
+; ========== BITS DE INTCON ==========
+RBIF       EQU 0       ; Flag de cambio en Puerto B
+INTF       EQU 1       ; Flag de interrupción externa
+T0IF       EQU 2       ; Flag de desbordamiento del Timer 0
+RBIE       EQU 3       ; Habilitación de interrupción por cambio en Puerto B
+INTE       EQU 4       ; Habilitación de interrupción externa
+T0IE       EQU 5       ; Habilitación de interrupción del Timer 0
+PEIE       EQU 6       ; Habilitación de interrupciones periféricas
+GIE        EQU 7       ; Habilitación global de interrupciones
+
+; ========== BITS DE ADCON0 ==========
+ADON       EQU 0       ; Encendido del ADC
+GO_DONE    EQU 1       ; Inicio de conversión / Estado
+CHS0       EQU 2       ; Selección de canal bit 0
+CHS1       EQU 3       ; Selección de canal bit 1
+CHS2       EQU 4       ; Selección de canal bit 2
+CHS3       EQU 5       ; Selección de canal bit 3
+ADCS0      EQU 6       ; Selección de reloj ADC bit 0
+ADCS1      EQU 7       ; Selección de reloj ADC bit 1
+
+; ========== BITS DE ADCON1 ==========
+ADFM       EQU 7       ; Formato del resultado ADC
+VCFG0      EQU 4       ; Configuración de voltaje de referencia 0
+VCFG1      EQU 5       ; Configuración de voltaje de referencia 1
+
+; ========== BITS DE OPTION_REG ==========
+PSA        EQU 3       ; Asignación del prescaler
+PS0        EQU 0       ; Prescaler bit 0
+PS1        EQU 1       ; Prescaler bit 1
+PS2        EQU 2       ; Prescaler bit 2
+T0SE       EQU 4       ; Flanco del reloj del Timer 0
+T0CS       EQU 5       ; Selección de reloj del Timer 0
+INTEDG     EQU 6       ; Flanco de interrupción externa
+NOT_RBPU   EQU 7       ; Habilitación de pull-ups del Puerto B (negado)
+; Fin P16F887.INC
+`;
+
+        // =============================================================================
+        // SECCIÓN 2: GESTOR DE VENTANAS (WINDOW MANAGER)
+        // =============================================================================
+        // Implementa un sistema de ventanas al estilo Windows 2000 dentro del navegador.
+        // Permite crear, mover, redimensionar, minimizar, maximizar y cerrar ventanas.
+        // Cada ventana puede contener HTML arbitrario o elementos DOM.
+        // =============================================================================
+        class WindowManager {
+            /**
+             * @param {HTMLElement} desktop - El elemento contenedor del escritorio
+             */
+            constructor(desktop) {
+                this.desktop = desktop;           // Contenedor principal
+                this.windows = [];                // Array de objetos ventana
+                this.zBase = 100;                // Z-index base para apilamiento
+                this.active = null;              // Referencia a la ventana activa
+                this._init();                    // Configurar eventos globales
+            }
+
+            /**
+             * Configura el evento para desactivar ventanas al hacer clic en el escritorio
+             */
+            _init() {
+                this.desktop.addEventListener('mousedown', e => {
+                    if (e.target === this.desktop) this.deactivateAll();
+                });
+            }
+
+            /**
+             * Crea una nueva ventana
+             * @param {string} title - Título de la ventana
+             * @param {string|HTMLElement} contentHTML - Contenido HTML o elemento DOM
+             * @param {number} x - Posición X inicial
+             * @param {number} y - Posición Y inicial
+             * @param {number} w - Ancho inicial
+             * @param {number} h - Alto inicial
+             * @returns {object} Objeto ventana creado
+             */
+            create(title, contentHTML, x, y, w, h) {
+                const tpl = document.getElementById('win-template');
+                const clone = tpl.content.cloneNode(true);
+                const d = clone.querySelector('.window');
+                // Comportamiento adaptativo según el ancho
+                if (window.innerWidth <= 768) {
+                    d.style.position = 'relative';
+                    d.style.width = '100%';
+                    d.style.height = 'auto';
+                } else {
+                    d.style.left = x + 'px';
+                    d.style.top = y + 'px';
+                    d.style.width = w + 'px';
+                    d.style.height = h + 'px';
+                }
+                // Configurar posición y tamaño inicial
+                d.style.left = x + 'px';
+                d.style.top = y + 'px';
+                d.style.width = w + 'px';
+                d.style.height = h + 'px';
+
+                // Establecer título
+                d.querySelector('.title-text').textContent = title;
+
+                // Insertar contenido
+                const cont = d.querySelector('.content');
+                if (typeof contentHTML === 'string') {
+                    cont.innerHTML = contentHTML;
+                } else {
+                    cont.appendChild(contentHTML);
+                }
+
+                // Agregar al DOM del escritorio
+                this.desktop.appendChild(d);
+
+                // Crear objeto de seguimiento de la ventana
+                const obj = {
+                    el: d,          // Elemento DOM
+                    title,          // Título
+                    content: cont,  // Contenido
+                    min: false,     // Estado minimizado
+                    max: false,     // Estado maximizado
+                    prev: null      // Posición previa a maximizar
+                };
+
+                // Configurar botones de la barra de título
+                const tb = d.querySelector('.title-bar');
+                tb.querySelector('.close').addEventListener('click', e => {
+                    e.stopPropagation();
+                    this.close(obj);
+                });
+                tb.querySelector('.maximize').addEventListener('click', e => {
+                    e.stopPropagation();
+                    obj.max ? this.restore(obj) : this.maximize(obj);
+                });
+                tb.querySelector('.minimize').addEventListener('click', e => {
+                    e.stopPropagation();
+                    this.minimize(obj);
+                });
+
+                // Arrastre de la ventana (solo desde la barra de título)
+                tb.addEventListener('mousedown', e => {
+                    if (e.target.classList.contains('min') ||
+                        e.target.classList.contains('max') ||
+                        e.target.classList.contains('close')) return;
+                    this.startDrag(e, obj);
+                });
+
+                // Enfocar ventana al hacer clic en cualquier parte
+                d.addEventListener('mousedown', () => this.focus(obj));
+
+                // Si se redimensiona manualmente estando maximizada, salir del modo maximizado
+                new ResizeObserver(() => {
+                    if (obj.max) {
+                        obj.max = false;
+                        if (obj.prev) {
+                            d.style.left = obj.prev.left + 'px';
+                            d.style.top = obj.prev.top + 'px';
+                        }
+                    }
+                }).observe(d);
+
+                this.windows.push(obj);
+                this.focus(obj);
+                return obj;
+            }
+
+            /**
+             * Enfoca (trae al frente) una ventana
+             */
+            focus(obj) {
+                if (this.active === obj) return;
+                if (this.active) {
+                    this.active.el.classList.replace('active', 'inactive');
+                }
+                obj.el.classList.replace('inactive', 'active');
+                obj.el.style.zIndex = this.zBase++;
+                this.active = obj;
+                // Si estaba minimizada, restaurarla
+                if (obj.min) this.restore(obj);
+            }
+
+            /**
+             * Desactiva todas las ventanas (ninguna tiene foco)
+             */
+            deactivateAll() {
+                if (this.active) {
+                    this.active.el.classList.replace('active', 'inactive');
+                    this.active = null;
+                }
+            }
+
+            /**
+             * Cierra y elimina una ventana
+             */
+            close(obj) {
+                obj.el.remove();
+                this.windows = this.windows.filter(w => w !== obj);
+                if (this.active === obj) {
+                    this.active = null;
+                    if (this.windows.length) this.focus(this.windows[this.windows.length - 1]);
+                }
+            }
+
+            /**
+             * Minimiza una ventana (la oculta)
+             */
+            minimize(obj) {
+                obj.el.style.display = 'none';
+                obj.min = true;
+                if (this.active === obj) {
+                    this.active = null;
+                    // Buscar otra ventana visible para enfocar
+                    for (let i = this.windows.length - 1; i >= 0; i--) {
+                        if (!this.windows[i].min && this.windows[i] !== obj) {
+                            this.focus(this.windows[i]);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            /**
+             * Restaura una ventana minimizada o maximizada a su estado normal
+             */
+            restore(obj) {
+                if (obj.min) {
+                    obj.el.style.display = '';
+                    obj.min = false;
+                }
+                if (obj.max) {
+                    if (obj.prev) {
+                        obj.el.style.left = obj.prev.left + 'px';
+                        obj.el.style.top = obj.prev.top + 'px';
+                        obj.el.style.width = obj.prev.width + 'px';
+                        obj.el.style.height = obj.prev.height + 'px';
+                    }
+                    obj.max = false;
+                }
+                this.focus(obj);
+            }
+
+            /**
+             * Maximiza una ventana (ocupa todo el escritorio)
+             */
+            maximize(obj) {
+                if (obj.max) return;
+                // Guardar posición actual
+                obj.prev = {
+                    left: parseInt(obj.el.style.left),
+                    top: parseInt(obj.el.style.top),
+                    width: parseInt(obj.el.style.width),
+                    height: parseInt(obj.el.style.height)
+                };
+                const r = this.desktop.getBoundingClientRect();
+                obj.el.style.left = '0px';
+                obj.el.style.top = '0px';
+                obj.el.style.width = r.width + 'px';
+                obj.el.style.height = r.height + 'px';
+                obj.max = true;
+                this.focus(obj);
+            }
+
+            /**
+             * Inicia el arrastre de una ventana
+             */
+            startDrag(e, obj) {
+                if (window.innerWidth <= 768) return;
+                e.preventDefault();
+                const el = obj.el;
+                const sx = e.clientX, sy = e.clientY;
+                const ol = parseInt(el.style.left) || 0, ot = parseInt(el.style.top) || 0;
+
+                const mm = e => {
+                    const dx = e.clientX - sx, dy = e.clientY - sy;
+                    let nl = ol + dx, nt = ot + dy;
+                    const dr = this.desktop.getBoundingClientRect(), wr = el.getBoundingClientRect();
+                    // Limitar al área del escritorio
+                    if (nl < 0) nl = 0;
+                    if (nt < 0) nt = 0;
+                    if (nl + wr.width > dr.width) nl = dr.width - wr.width;
+                    if (nt + wr.height > dr.height) nt = dr.height - wr.height;
+                    el.style.left = nl + 'px';
+                    el.style.top = nt + 'px';
+                };
+
+                const mu = () => {
+                    document.removeEventListener('mousemove', mm);
+                    document.removeEventListener('mouseup', mu);
+                };
+
+                document.addEventListener('mousemove', mm);
+                document.addEventListener('mouseup', mu);
+            }
+        }
+
+        // =============================================================================
+        // SECCIÓN 3: ENSAMBLADOR MPASM SIMULADO
+        // =============================================================================
+        // Soporta las directivas y pseudoinstrucciones más comunes:
+        // - LIST, #INCLUDE, ORG, EQU, CBLOCK/ENDC, #DEFINE, BANKSEL, END
+        // - Etiquetas con ':'
+        // - Comentarios con ';'
+        // - Literales en hexadecimal (0x..., H'...', ...H), binario (B'...'),
+        //   decimal (D'...', ...), y caracteres ('A')
+        // - Directiva __CONFIG para fusibles de configuración
+        // =============================================================================
+
+
+        class Assembler {
+            constructor() {
+                this.labels = new Map();
+                this.constants = new Map();
+                this.instructions = [];
+                this.errors = [];
+
+                // Inicializar includeCache de forma segura
+                this.includeCache = {};
+                if (typeof P16F887_INC === 'string') {
+                    this.includeCache['P16F887.INC'] = P16F887_INC;
+                    this._preloadIncConstants();   // Carga proactiva de todas las definiciones
+                } else {
+                    console.error('❌ P16F887_INC no está definido. El ensamblador fallará.');
+                }
+
+                this.configBits = {};
+                this._parseConfigDefault();
+            }
+
+            // Método para precargar las constantes desde el archivo de cabecera
+            _preloadIncConstants() {
+                const incText = this.includeCache['P16F887.INC'];
+                if (!incText) return;
+                const lines = incText.split(/\r?\n/);
+                for (let line of lines) {
+                    line = line.split(';')[0].trim().toUpperCase();
+                    if (line === '' || line.startsWith('#INCLUDE')) continue;
+                    const eqMatch = line.match(/^(\w+)\s+EQU\s+(.+)/);
+                    if (eqMatch) {
+                        const val = this.parseNumber(eqMatch[2]);
+                        if (!isNaN(val)) {
+                            this.constants.set(eqMatch[1], val);
+                        }
+                    }
+                }
+            }
+
+            _parseConfigDefault() {
+                this.configBits = {
+                    FOSC: 'INTRC', WDT: 'OFF', PWRTE: 'OFF', BOR: 'ON',
+                    LVP: 'OFF', CPD: 'OFF', WRT: 'OFF', DEBUG: 'OFF'
+                };
+            }
+
+            /**
+             * Método principal de ensamblado (CORREGIDO)
+             */
+            parse(code, cmEditor = null) {
+                this.labels.clear();
+                this.constants.clear();
+                this.instructions = [];
+                this.errors = [];
+                this._parseConfigDefault();
+                this._preloadIncConstants();
+                const expanded = this.expandIncludes(code);
+                const lines = expanded.split(/\r?\n/);
+                let currentAddr = 0;
+                let inCBLOCK = false;
+                let cblockAddr = 0;
+
+
+
+                // ========== PASADA 1: Recolectar etiquetas y constantes ==========
+                for (let i = 0; i < lines.length; i++) {
+                    let line = lines[i].split(';')[0].trim();
+                    if (line === '') continue;
+                    let upper = line.toUpperCase();
+
+                    // --- Directiva CBLOCK ---
+                    if (upper.startsWith('CBLOCK')) {
+                        const parts = line.split(/\s+/);
+                        if (parts.length >= 2) {
+                            const base = this.parseNumber(parts[1]);
+                            if (!isNaN(base)) cblockAddr = base & 0xFFFF;
+                        }
+                        inCBLOCK = true;
+                        continue;
+                    }
+                    if (upper === 'ENDC') { inCBLOCK = false; continue; }
+                    if (inCBLOCK) {
+                        const names = line.split(',').map(s => s.trim()).filter(s => s !== '');
+                        for (const n of names) {
+                            this.constants.set(n.toUpperCase(), cblockAddr++);
+                        }
+                        continue;
+                    }
+
+                    // --- NUEVO: Procesar EQU (ej. INDF EQU 0x00) ---
+                    if (upper.startsWith('EQU') || /\s+EQU\s+/.test(upper)) {
+                        const eqParts = upper.split(/\s+/);
+                        // Forma típica: NOMBRE EQU VALOR
+                        if (eqParts.length >= 3 && eqParts[1] === 'EQU') {
+                            const name = eqParts[0];
+                            const val = this.parseNumber(eqParts.slice(2).join(' '));
+                            if (!isNaN(val)) this.constants.set(name, val);
+                        }
+                        continue;
+                    }
+
+                    // --- NUEVO: Procesar #DEFINE ---
+                    if (upper.startsWith('#DEFINE ')) {
+                        const match = line.match(/#DEFINE\s+(\S+)\s+(.+)/i);
+                        if (match) {
+                            const name = match[1].toUpperCase();
+                            this.constants.set(name, match[2].trim()); // Guardar texto literal
+                        }
+                        continue;
+                    }
+
+                    // --- NUEVO: Procesar __CONFIG ---
+                    if (upper.startsWith('__CONFIG')) {
+                        const rest = line.substring(8).trim();
+                        this._parseConfig(rest);
+                        continue;
+                    }
+
+                    // --- NUEVO: Ignorar BANKSEL (el emulador maneja bancos internamente) ---
+                    if (upper.startsWith('BANKSEL')) {
+                        continue;
+                    }
+
+                    // --- Etiquetas ---
+                    let labelMatch = line.match(/^([A-Za-z_][A-Za-z0-9_]*):/);
+                    if (labelMatch) {
+                        this.labels.set(labelMatch[1].toUpperCase(), currentAddr);
+                        line = line.substring(labelMatch[0].length).trim();
+                        upper = line.toUpperCase();
+                    }
+
+                    // Directivas genéricas que no generan código
+                    if (line === '' || upper.startsWith('LIST') || upper.startsWith('#INCLUDE') || upper === 'END') continue;
+
+                    if (upper.startsWith('ORG')) {
+                        const val = this.parseNumber(line.split(/\s+/)[1]);
+                        if (!isNaN(val)) currentAddr = val;
+                        continue;
+                    }
+
+                    // Si queda algo, incrementa el contador (es una instrucción)
+                    currentAddr++;
+                }
+
+                // ========== PASADA 2: Generar instrucciones (CORREGIDA) ==========
+                currentAddr = 0;
+                for (let i = 0; i < lines.length; i++) {
+                    let line = lines[i].split(';')[0].trim();
+                    if (line === '') continue;
+
+                    let labelMatch = line.match(/^([A-Za-z_][A-Za-z0-9_]*):/);
+                    if (labelMatch) line = line.substring(labelMatch[0].length).trim();
+
+                    let upper = line.toUpperCase();
+
+                    // Omitir todas las directivas que no son instrucciones
+                    if (line === '' ||
+                        upper.startsWith('LIST') || upper.startsWith('CBLOCK') || upper === 'ENDC' || upper === 'END' ||
+                        upper.startsWith('EQU') || /\s+EQU\s+/.test(upper) ||
+                        upper.startsWith('#DEFINE') || upper.startsWith('__CONFIG') || upper.startsWith('BANKSEL') ||
+                        upper.startsWith('#INCLUDE'))
+                        continue;
+
+                    if (upper.startsWith('ORG')) {
+                        const val = this.parseNumber(line.split(/\s+/)[1]);
+                        if (!isNaN(val)) currentAddr = val;
+                        continue;
+                    }
+
+                    const parts = line.split(/\s+/);
+                    const mnemonic = parts[0].toUpperCase();
+                    const rawOps = parts.slice(1).join('').split(',');
+
+                    // Resolución de operandos (etiquetas y constantes → valor)
+                    // Resolución de operandos
+                    const resolvedOps = rawOps.map(op => {
+                        const uOp = op.trim().toUpperCase();
+                        if (this.labels.has(uOp)) return "0x" + this.labels.get(uOp).toString(16);
+                        if (this.constants.has(uOp)) {
+                            const val = this.constants.get(uOp);
+                            if (typeof val === 'number') return "0x" + val.toString(16);
+                            return val;
+                        }
+                        return op.trim();
+                    }).join(',');
+
+                    // ⚠️ Verificación extra para GOTO/CALL: evitar saltos ciegos
+                    if ((mnemonic === 'GOTO' || mnemonic === 'CALL') && rawOps.length > 0) {
+                        const target = rawOps[0].trim().toUpperCase();
+                        const isHex = /^[0-9A-F]+$/.test(target) || target.startsWith('0X');
+                        if (!this.labels.has(target) && !isHex) {
+                            this.errors.push(`Etiqueta o dirección no válida para ${mnemonic}: ${target}`);
+                        }
+                    }
+
+                    this.instructions.push({
+                        mnemonic,
+                        operands: resolvedOps,
+                        address: currentAddr++
+                    });
+                }
+                for (const [label, addr] of this.labels) {
+                    if (label.length === 1 && /^[A-F0-9]$/i.test(label)) {
+                        this.errors.push(`⚠️ Etiqueta de un solo carácter hexadecimal: ${label}. Puede causar confusión.`);
+                    }
+                }
+                return this.errors.length === 0;
+            }
+
+            // Los siguientes métodos se mantienen igual (expandIncludes, _parseConfig, parseNumber, etc.)
+            // (Se incluyen para integridad, no se modifican)
+
+            expandIncludes(code) {
+                let lines = code.split(/\r?\n/);
+                let result = [];
+                for (let line of lines) {
+                    let trimmed = line.trim();
+                    if (trimmed.toUpperCase().startsWith('#INCLUDE') || trimmed.toUpperCase().startsWith('INCLUDE')) {
+                        const match = trimmed.match(/(?:#INCLUDE|INCLUDE)\s+[<"]?([^">]+)[>"]?/i);
+                        if (match) {
+                            const filename = match[1].toUpperCase();
+                            const inc = this.includeCache[filename];
+                            if (inc) {
+                                result.push(';*** INCLUDE ' + filename);
+                                result.push(...inc.split(/\r?\n/));
+                                result.push(';*** FIN');
+                            } else {
+                                this.errors.push(`Archivo include no encontrado: ${filename}`);
+                            }
+                        }
+                    } else {
+                        result.push(line);
+                    }
+                }
+                return result.join('\n');
+            }
+
+            _parseConfig(rest) {
+                const items = rest.split('&').map(s => s.trim());
+                for (const item of items) {
+                    if (item.startsWith('_FOSC_')) this.configBits.FOSC = item.substring(6);
+                    else if (item === '_WDT_ON') this.configBits.WDT = 'ON';
+                    else if (item === '_WDT_OFF') this.configBits.WDT = 'OFF';
+                    // … resto de fusibles igual que en el código original
+                    else if (item === '_PWRTE_ON') this.configBits.PWRTE = 'ON';
+                    else if (item === '_PWRTE_OFF') this.configBits.PWRTE = 'OFF';
+                    else if (item === '_BOR_ON') this.configBits.BOR = 'ON';
+                    else if (item === '_BOR_OFF') this.configBits.BOR = 'OFF';
+                    else if (item === '_LVP_ON') this.configBits.LVP = 'ON';
+                    else if (item === '_LVP_OFF') this.configBits.LVP = 'OFF';
+                    else if (item === '_CPD_ON') this.configBits.CPD = 'ON';
+                    else if (item === '_CPD_OFF') this.configBits.CPD = 'OFF';
+                    else if (item === '_WRT_ON') this.configBits.WRT = 'ON';
+                    else if (item === '_WRT_OFF') this.configBits.WRT = 'OFF';
+                    else if (item === '_DEBUG_ON') this.configBits.DEBUG = 'ON';
+                    else if (item === '_DEBUG_OFF') this.configBits.DEBUG = 'OFF';
+                }
+            }
+
+            parseNumber(str) {
+                str = str.trim().toUpperCase();
+                if (str.startsWith('0X')) return parseInt(str, 16);
+                if (str.startsWith("B'")) return parseInt(str.slice(2, -1), 2);
+                if (str.startsWith("D'")) return parseInt(str.slice(2, -1), 10);
+                if (str.startsWith("H'")) return parseInt(str.slice(2, -1), 16);
+                if (str.startsWith("'") && str.endsWith("'")) return str.charCodeAt(1);
+                if (str.endsWith('H') && !isNaN(parseInt(str.slice(0, -1), 16))) return parseInt(str.slice(0, -1), 16);
+                if (!isNaN(parseInt(str, 10))) return parseInt(str, 10);
+                if (this.constants.has(str)) return this.constants.get(str);
+                return NaN;
+            }
+
+            isRegister(name) {
+                const r = ['INDF', 'TMR0', 'PCL', 'STATUS', 'FSR', 'PORTA', 'PORTB', 'PORTC', 'PORTD', 'PORTE',
+                    'PCLATH', 'INTCON', 'PIR1', 'PIR2', 'TMR1L', 'TMR1H', 'T1CON', 'TMR2', 'T2CON',
+                    'SSPBUF', 'SSPCON', 'CCPR1L', 'CCPR1H', 'CCP1CON', 'RCSTA', 'TXREG', 'RCREG',
+                    'CCPR2L', 'CCPR2H', 'CCP2CON', 'ADRESH', 'ADCON0', 'OPTION_REG', 'TRISA',
+                    'TRISB', 'TRISC', 'TRISD', 'TRISE', 'PIE1', 'PIE2', 'PCON', 'OSCCON', 'OSCTUNE',
+                    'SSPCON2', 'PR2', 'SSPADD', 'SSPMSK', 'SSPSTAT', 'WPUB', 'IOCB', 'VRCON', 'TXSTA',
+                    'SPBRG', 'SPBRGH', 'PWM1CON', 'ECCPAS', 'PSTRCON', 'ADRESL', 'ADCON1', 'WDTCON',
+                    'CM1CON0', 'CM2CON0', 'CM2CON1', 'EEDATA', 'EEADR', 'EEDATH', 'EEADRH', 'SRCON',
+                    'BAUDCTL', 'ANSEL', 'ANSELH', 'EECON1', 'EECON2'];
+                return r.includes(name);
+            }
+            getRegisterBank(name) {
+                const b0 = ['INDF', 'TMR0', 'PCL', 'STATUS', 'FSR', 'PORTA', 'PORTB', 'PORTC', 'PORTD', 'PORTE',
+                    'PCLATH', 'INTCON', 'PIR1', 'PIR2', 'TMR1L', 'TMR1H', 'T1CON', 'TMR2', 'T2CON',
+                    'SSPBUF', 'SSPCON', 'CCPR1L', 'CCPR1H', 'CCP1CON', 'RCSTA', 'TXREG', 'RCREG',
+                    'CCPR2L', 'CCPR2H', 'CCP2CON', 'ADRESH', 'ADCON0'];
+                const b1 = ['OPTION_REG', 'TRISA', 'TRISB', 'TRISC', 'TRISD', 'TRISE', 'PIE1', 'PIE2', 'PCON',
+                    'OSCCON', 'OSCTUNE', 'SSPCON2', 'PR2', 'SSPADD', 'SSPMSK', 'SSPSTAT', 'WPUB',
+                    'IOCB', 'VRCON', 'TXSTA', 'SPBRG', 'SPBRGH', 'PWM1CON', 'ECCPAS', 'PSTRCON',
+                    'ADRESL', 'ADCON1'];
+                const b2 = ['WDTCON', 'CM1CON0', 'CM2CON0', 'CM2CON1', 'EEDATA', 'EEADR', 'EEDATH', 'EEADRH'];
+                const b3 = ['SRCON', 'BAUDCTL', 'ANSEL', 'ANSELH', 'EECON1', 'EECON2'];
+                if (b0.includes(name)) return 0;
+                if (b1.includes(name)) return 1;
+                if (b2.includes(name)) return 2;
+                if (b3.includes(name)) return 3;
+                return undefined;
+            }
+        }
+
+        // =============================================================================
+        // SECCIÓN 4: EMULADOR DEL PIC16F887 (Primera parte)
+        // =============================================================================
+        // Implementa el núcleo del microcontrolador:
+        // - Memoria RAM de 512 bytes (4 bancos de 128 bytes)
+        // - Memoria de programa Flash de 8192 palabras
+        // - Stack de 8 niveles
+        // - Periféricos: ADC, LCD (modo 4 bits), PWM, Timer0, Watchdog
+        // - Pines de entrada digital y analógica
+        // =============================================================================
+        class PICEmulator {
+            constructor() {
+                // === MEMORIA Y REGISTROS DEL NÚCLEO ===
+                this.ram = new Uint8Array(512);    // RAM 512 bytes (4 bancos x 128)
+                this.W = 0;                         // Registro de trabajo (acumulador)
+                this.PC = 0;                        // Contador de programa (13 bits, 0-8191)
+                this.STATUS = 0x18;                 // STATUS inicial: bits !PD y !TO en 1
+                this.FSR = 0;                       // Registro de puntero indirecto
+                this.PCLATH = 0;                    // Byte alto del PC para escritura
+
+                // === STACK DE LLAMADAS (8 niveles) ===
+                this.stack = [];
+
+                // === MEMORIA DE PROGRAMA FLASH (8192 palabras) ===
+                this.flash = new Array(8192).fill(null);
+                this.programLoaded = false;
+
+                // === ENTRADAS ANALÓGICAS (simuladas con sliders) ===
+                this.analogValues = { 0: 0, 1: 0, 2: 0, 3: 0, 5: 0 };
+
+                // === LCD VIRTUAL (compatible HD44780 en modo 4 bits) ===
+                this.lcd = {
+                    eLast: 0,              // Último estado de la señal E
+                    nibble: 0,             // Primer nibble recibido
+                    nibbleReady: false,    // ¿Se ha recibido el primer nibble?
+                    line0: Array(16).fill(' '),  // Línea 1 del LCD (16 caracteres)
+                    line1: Array(16).fill(' '),  // Línea 2 del LCD (16 caracteres)
+                    cursorX: 0,            // Posición X del cursor
+                    cursorY: 0,            // Posición Y del cursor (0 o 1)
+                    displayOn: true,       // Display encendido/apagado
+                    cursorOn: false,       // Cursor visible
+                    blinkOn: false,        // Parpadeo del cursor
+                    entryIncrement: true,  // Incremento automático de dirección
+                    entryShift: false      // Desplazamiento automático
+                };
+
+                // === PINES DE ENTRADA DIGITAL ===
+                this.inputPins = { PORTA: {}, PORTB: {} };
+                for (let p = 0; p < 8; p++) {
+                    this.inputPins.PORTA[p] = 0;
+                    this.inputPins.PORTB[p] = 0;
+                }
+
+                // === DEPURACIÓN ===
+                this.breakpoints = new Set();     // Conjunto de direcciones con breakpoint
+                this.cycleCount = 0;             // Contador de ciclos ejecutados
+                this.signalHistory = [];          // Historial de señales para analizador lógico
+
+                // === CONFIGURACIÓN DEL SISTEMA ===
+                this.clockFreq = 4000000;        // Frecuencia de reloj (4 MHz por defecto)
+                this.wdtCounter = 0;             // Contador del Watchdog
+                this.wdtTimeout = 10000;         // Ciclos antes del timeout del WDT
+
+                // === FUSIBLES DE CONFIGURACIÓN ===
+                this.configBits = {
+                    FOSC: 'INTRC', WDT: 'OFF', PWRTE: 'OFF', BOR: 'ON',
+                    LVP: 'OFF', CPD: 'OFF', WRT: 'OFF', DEBUG: 'OFF'
+                };
+            }
+
+            /**
+             * Aplica los bits de configuración desde el ensamblador
+             */
+            applyConfigBits(bits) {
+                Object.assign(this.configBits, bits);
+            }
+
+            /**
+             * Reinicia el microcontrolador al estado de power-up
+             */
+            reset() {
+                this.ram.fill(0);
+                this.W = 0;
+                this.PC = 0;
+                this.STATUS = 0x18;        // !PD=1, !TO=1
+                this.FSR = 0;
+                this.PCLATH = 0;
+                this.stack = [];
+
+                // Valores de reset para registros clave
+                this.writeMem(0x81, 0xFF);  // OPTION_REG = 0xFF (pull-ups desactivados, prescaler máximo)
+                this.writeMem(0x85, 0xFF);  // TRISA = entradas
+                this.writeMem(0x86, 0xFF);  // TRISB = entradas
+                this.writeMem(0x87, 0xFF);  // TRISC = entradas
+                this.writeMem(0x88, 0xFF);  // TRISD = entradas
+                this.writeMem(0x89, 0x0F);  // TRISE = entradas (RE3 es solo input)
+                this.writeMem(0x8F, 0x70);  // OSCCON = 4MHz oscilador interno
+                this.writeMem(0x188, 0);    // ANSEL = todos digitales
+                this.writeMem(0x189, 0);    // ANSELH = todos digitales
+
+                this.ram[0x06] = 0x00; // PORTB latch
+                this.ram[0x07] = 0x00; // PORTC latch
+                this.ram[0x08] = 0x00; // PORTD latch
+                this.ram[0x09] = 0x00; // PORTE latch
+
+                this.cycleCount = 0;
+                this.wdtCounter = 0;
+            }
+
+            /**
+             * Carga un programa en la memoria flash
+             * @param {Array} instructions - Array de objetos {mnemonic, operands, address}
+             */
+            loadProgram(instructions) {
+                this.flash.fill(null);
+                for (const inst of instructions) {
+                    if (inst.address >= 0 && inst.address < 8192) {
+                        this.flash[inst.address] = inst;
+                    }
+                }
+                this.programLoaded = true;
+                this.reset();
+            }
+
+            /**
+             * Lee un byte de la memoria RAM (considerando bancos)
+             * @param {number} addr - Dirección absoluta (0x000-0x1FF)
+             * @returns {number} Valor leído (0-255)
+             */
+            readMem(addr) {
+                const eff = addr & 0x1FF;          // Máscara de 9 bits (512 bytes)
+                if (eff === 0x02) return this.PC & 0xFF;  // PCL: retorna el PC bajo
+                if (eff === 0x05) return this._readPortA(); // PORTA: lógica de pines
+                if (eff === 0x06) return this._readPortB(); // PORTB: lógica de pines
+                return this.ram[eff];
+            }
+
+            /**
+             * Escribe un byte en la memoria RAM
+             * @param {number} addr - Dirección absoluta (0x000-0x1FF)
+             * @param {number} value - Valor a escribir (0-255)
+             */
+            writeMem(addr, value) {
+                const eff = addr & 0x1FF;
+                this.ram[eff] = value & 0xFF;
+
+                // Efectos especiales al escribir en registros específicos
+                if ((eff & 0x7F) === 0x02) {         // Escritura en PCL
+                    this.PC = ((this.readMem(0x0A) & 0x1F) << 8) | (value & 0xFF);
+                }
+                if (eff === 0x03) this.STATUS = value;  // Sincronizar STATUS
+                if (eff === 0x04) this.FSR = value;      // Sincronizar FSR
+                if (eff === 0x0A) this.PCLATH = value;   // Sincronizar PCLATH
+            }
+
+            /**
+             * Lee el puerto A considerando pines analógicos/digitales y dirección TRIS
+             * @returns {number} Valor del puerto A (0-255)
+             */
+            _readPortA() {
+                let tris = this.ram[0x85];          // Dirección de datos
+                let ans = this.ram[0x188];          // Selección analógica (ANSEL)
+                let porta = 0;
+
+                for (let p = 0; p < 8; p++) {
+                    // RA5: solo analógico si ANS5=1
+                    if (p === 5) {
+                        if ((ans >> 5) & 1) {
+                            porta |= (this.analogValues[5] > 512 ? 1 : 0) << p;
+                            continue;
+                        }
+                    }
+                    // RA0-RA3: analógicos si su bit ANSEL correspondiente está en 1
+                    else if (p <= 3) {
+                        if ((ans >> p) & 1) {
+                            // Cuando el pin es analógico, la lectura digital es siempre 0
+                            continue;
+                        }
+                    }
+                    // Pin digital
+                    let isInput = (tris >> p) & 1;
+                    if (isInput) {
+                        porta |= (this.inputPins.PORTA[p] ? 1 : 0) << p;
+                    } else {
+                        porta |= (this.ram[0x05] >> p) & 1 << p;  // Leer latch
+                    }
+                }
+                return porta;
+            }
+
+            /**
+             * Lee el puerto B considerando dirección TRIS
+             * @returns {number} Valor del puerto B (0-255)
+             */
+            _readPortB() {
+                let tris = this.ram[0x86];
+                let portb = 0;
+                for (let p = 0; p < 8; p++) {
+                    let isInput = (tris >> p) & 1;
+                    if (isInput) {
+                        portb |= (this.inputPins.PORTB[p] ? 1 : 0) << p;
+                    } else {
+                        portb |= (this.ram[0x06] >> p) & 1 << p;  // Leer latch
+                    }
+                }
+                return portb;
+            }
+
+
+            // NOTA: El resto de métodos de PICEmulator (simulateADC, processLCD, updateTimers,
+            // step, execute, saveSnapshot, loadSnapshot) se incluyen en el Fragmento 2.
+            // Las funciones de la UI (protoboard, debug windows, inicialización) van en los
+            // Fragmentos 3 y 4.
+            // =============================================================================
+            // FRAGMENTO 2: EMULADOR PIC16F887 (continuación) – Periféricos, timers, ejecución
+            // =============================================================================
+            // Este fragmento completa la clase PICEmulator con:
+            // - Simulación del ADC
+            // - Procesamiento del LCD en modo 4 bits
+            // - Timers (TMR0 con prescaler, Watchdog)
+            // - Ejecución de instrucciones (switch completo de 35 instrucciones)
+            // - Funciones auxiliares (updateFlags, saveSnapshot, loadSnapshot)
+            // =============================================================================
+
+            // (La clase PICEmulator ya fue declarada en el Fragmento 1; aquí se agregan métodos)
+
+            /**
+             * Simula la conversión del ADC.
+             * Si el bit GO_DONE está activo, realiza una conversión instantánea
+             * del canal seleccionado y almacena el resultado en ADRESH:ADRESL.
+             */
+            simulateADC() {
+                const adcon0 = this.ram[0x1F];
+                if (!(adcon0 & 0x02)) return;            // GO_DONE = 0, no hay conversión en curso
+
+                const chs = (adcon0 >> 2) & 0x0F;         // Canal seleccionado (CHS3:CHS0)
+                // Mapeo de canales a pines analógicos (simplificado)
+                const pinMap = [0, 1, 2, 3, -1, -1, -1, -1, 5, 6, 7, 8, 9, 10, 11, 12];
+                const pin = pinMap[chs];
+
+                if (pin === -1 || pin === undefined) {    // Canal no implementado
+                    adcon0 &= ~0x02;                       // Limpiar GO_DONE
+                    this.ram[0x1F] = adcon0;
+                    return;
+                }
+
+                const val = this.analogValues[pin] || 0;  // Valor analógico de 0 a 1023
+                const adfm = (this.ram[0x9F] >> 7) & 1;   // Formato: 1 = justificado derecha
+
+                if (adfm) {
+                    // Justificado a la derecha: ADRESH = bits 9:2, ADRESL = bits 1:0
+                    this.ram[0x9E] = val & 0xFF;           // ADRESL
+                    this.ram[0x1E] = (val >> 8) & 0x03;    // ADRESH (solo 2 bits altos)
+                } else {
+                    // Justificado a la izquierda: ADRESH = bits 9:2, ADRESL = bits 1:0 << 6
+                    this.ram[0x1E] = (val >> 2) & 0xFF;
+                    this.ram[0x9E] = (val & 0x03) << 6;
+                }
+
+                // Finalizar conversación: limpiar GO_DONE
+                this.ram[0x1F] = (this.ram[0x1F] & ~0x02);
+            }
+
+            /**
+             * Procesa la comunicación con un LCD HD44780 en modo 4 bits.
+             * PORTD[7:4] -> bus de datos (nibble alto)
+             * PORTE[0]   -> RS (0=comando, 1=dato)
+             * PORTE[1]   -> E (enable, flanco de subida)
+             */
+            processLCD() {
+                const portd = this.ram[0x08];
+                const porte = this.ram[0x09];
+                const rs = porte & 1;                     // Bit RE0
+                const e = (porte >> 1) & 1;               // Bit RE1
+
+                // Detectar flanco de subida en E
+                if (this.lcd.eLast === 0 && e === 1) {
+                    const nibble = (portd >> 4) & 0x0F;   // Nibble alto del bus
+
+                    if (!this.lcd.nibbleReady) {
+                        // Esperando el primer nibble
+                        if (nibble === 0x03) {
+                            // Secuencia de inicialización (ignorada en simulación)
+                        } else if (nibble === 0x02) {
+                            // Comando para modo 4 bits (se reinicia el estado)
+                            this.lcd.nibbleReady = false;
+                            this.lcd.nibble = 0;
+                        } else {
+                            this.lcd.nibble = nibble;
+                            this.lcd.nibbleReady = true;
+                        }
+                    } else {
+                        // Segundo nibble: formar el byte completo
+                        const byte = (this.lcd.nibble << 4) | nibble;
+                        this.lcd.nibbleReady = false;
+
+                        if (rs === 0) {
+                            this.lcdCommand(byte);         // Enviar comando
+                        } else {
+                            this.lcdData(byte);            // Enviar dato
+                        }
+                    }
+                }
+                this.lcd.eLast = e;                       // Actualizar último estado de E
+            }
+
+            /**
+             * Ejecuta un comando del LCD (simplificado)
+             */
+            lcdCommand(cmd) {
+                if (cmd === 0x01) {                       // Clear display
+                    this.lcd.line0 = Array(16).fill(' ');
+                    this.lcd.line1 = Array(16).fill(' ');
+                    this.lcd.cursorX = 0;
+                    this.lcd.cursorY = 0;
+                } else if ((cmd & 0xFC) === 0x02) {       // Return home
+                    this.lcd.cursorX = 0;
+                    this.lcd.cursorY = 0;
+                } else if ((cmd & 0xFC) === 0x04) {       // Entry mode set
+                    this.lcd.entryIncrement = !!(cmd & 0x02);
+                    this.lcd.entryShift = !!(cmd & 0x01);
+                } else if ((cmd & 0xFC) === 0x08) {       // Display on/off
+                    this.lcd.displayOn = !!(cmd & 0x04);
+                    this.lcd.cursorOn = !!(cmd & 0x02);
+                    this.lcd.blinkOn = !!(cmd & 0x01);
+                } else if ((cmd & 0x80) === 0x80) {       // Set DDRAM address
+                    const addr = cmd & 0x7F;
+                    if (addr < 0x40) {
+                        this.lcd.cursorY = 0;
+                        this.lcd.cursorX = addr;
+                    } else {
+                        this.lcd.cursorY = 1;
+                        this.lcd.cursorX = addr - 0x40;
+                    }
+                }
+            }
+
+            /**
+             * Escribe un carácter/dato en la posición actual del cursor
+             */
+            lcdData(data) {
+                if (!this.lcd.displayOn) return;
+                const ch = String.fromCharCode(data & 0x7F);
+                if (this.lcd.cursorY === 0 && this.lcd.cursorX < 16) {
+                    this.lcd.line0[this.lcd.cursorX] = ch;
+                } else if (this.lcd.cursorY === 1 && this.lcd.cursorX < 16) {
+                    this.lcd.line1[this.lcd.cursorX] = ch;
+                }
+
+                if (this.lcd.entryIncrement) {
+                    this.lcd.cursorX++;
+                    if (this.lcd.cursorX >= 16) {
+                        this.lcd.cursorX = 0;
+                        this.lcd.cursorY = 1 - this.lcd.cursorY;
+                    }
+                } else {
+                    this.lcd.cursorX--;
+                    if (this.lcd.cursorX < 0) {
+                        this.lcd.cursorX = 15;
+                        this.lcd.cursorY = 1 - this.lcd.cursorY;
+                    }
+                }
+            }
+
+            /**
+             * Actualiza los timers internos (TMR0 con prescaler) y el Watchdog.
+             * Se llama después de cada instrucción ejecutada.
+             */
+            updateTimers() {
+                const optionReg = this.ram[0x81];
+                const prescalerBits = optionReg & 0x07;         // PS2:PS0
+                const prescalerMap = [2, 4, 8, 16, 32, 64, 128, 256];
+                const prescaler = prescalerMap[prescalerBits];
+                const t0cs = (optionReg >> 5) & 1;              // T0CS: 0 = interno, 1 = externo
+
+                // --- Timer 0 (modo interno) ---
+                if (!t0cs) {
+                    if (this._tmr0PrescaleCtr === undefined) this._tmr0PrescaleCtr = 0;
+                    this._tmr0PrescaleCtr++;
+                    if (this._tmr0PrescaleCtr >= prescaler) {
+                        this._tmr0PrescaleCtr = 0;
+                        let tmr0 = this.ram[0x01] + 1;
+                        if (tmr0 > 255) {
+                            tmr0 = 0;
+                            this.ram[0x0B] |= 0x04;             // T0IF = 1 (desbordamiento)
+                        }
+                        this.ram[0x01] = tmr0;
+                    }
+                }
+
+                // --- Watchdog Timer ---
+                if (this.configBits.WDT === 'ON') {
+                    this.wdtCounter++;
+                    if (this.wdtCounter >= this.wdtTimeout) {
+                        this.reset();                           // Reset por WDT
+                        this.wdtCounter = 0;
+                    }
+                }
+            }
+
+            /**
+             * Limpia el contador del Watchdog (instrucción CLRWDT)
+             */
+            clearWDT() {
+                this.wdtCounter = 0;
+            }
+
+            /**
+             * Ejecuta una sola instrucción (paso a paso).
+             * @returns {boolean} false si se alcanzó un breakpoint o no hay programa.
+             */
+            step() {
+                if (!this.programLoaded || this.PC >= 8192) return false;
+                if (this.breakpoints.has(this.PC)) return false;
+
+                const inst = this.flash[this.PC];
+                if (!inst) {
+                    this.PC++;
+                    this.cycleCount++;
+                    return true;
+                }
+
+                this.execute(inst);
+                this.simulateADC();
+                this.processLCD();
+                this.updateTimers();
+                this.cycleCount++;
+
+                // Almacenar historial de señales cada 10 ciclos (para analizador lógico)
+                if (this.cycleCount % 10 === 0) {
+                    this.signalHistory.push({
+                        porta: this._readPortA(),
+                        portb: this._readPortB(),
+                        portc: this.ram[0x07],
+                        portd: this.ram[0x08],
+                        porte: this.ram[0x09]
+                    });
+                    if (this.signalHistory.length > 1000) this.signalHistory.shift();
+                }
+                if (typeof updateProtoboard === 'function') updateProtoboard();
+                return true;
+            }
+
+            /**
+             * Ejecuta una instrucción individual del PIC16F887.
+             * Soporta las 35 instrucciones del set de 14 bits.
+             * @param {object} inst - Objeto instrucción con {mnemonic, operands}
+             */
+            execute(inst) {
+                const mnemonic = inst.mnemonic;
+                const ops = inst.operands.split(',').map(s => s.trim());
+                let f, d, b, k, res, digitCarry, borrow, digitBorrow;
+                let flowChanged = false; // Para evitar incrementar PC si hay salto/llamada
+
+                // --- Función interna para obtener dirección absoluta de un registro ---
+                const getRegAddr = (regName) => {
+                    const upper = regName.toUpperCase();
+                    const regMap = {
+                        'INDF': 0x00, 'TMR0': 0x01, 'PCL': 0x02, 'STATUS': 0x03, 'FSR': 0x04,
+                        'PORTA': 0x05, 'PORTB': 0x06, 'PORTC': 0x07, 'PORTD': 0x08, 'PORTE': 0x09,
+                        'PCLATH': 0x0A, 'INTCON': 0x0B, 'PIR1': 0x0C, 'PIR2': 0x0D, 'TMR1L': 0x0E,
+                        'TMR1H': 0x0F, 'T1CON': 0x10, 'TMR2': 0x11, 'T2CON': 0x12, 'SSPBUF': 0x13,
+                        'SSPCON': 0x14, 'CCPR1L': 0x15, 'CCPR1H': 0x16, 'CCP1CON': 0x17, 'RCSTA': 0x18,
+                        'TXREG': 0x19, 'RCREG': 0x1A, 'CCPR2L': 0x1B, 'CCPR2H': 0x1C, 'CCP2CON': 0x1D,
+                        'ADRESH': 0x1E, 'ADCON0': 0x1F,
+                        'OPTION_REG': 0x81, 'TRISA': 0x85, 'TRISB': 0x86, 'TRISC': 0x87, 'TRISD': 0x88,
+                        'TRISE': 0x89, 'PIE1': 0x8C, 'PIE2': 0x8D, 'PCON': 0x8E, 'OSCCON': 0x8F,
+                        'OSCTUNE': 0x90, 'SSPCON2': 0x91, 'PR2': 0x92, 'SSPADD': 0x93, 'SSPMSK': 0x93,
+                        'SSPSTAT': 0x94, 'WPUB': 0x95, 'IOCB': 0x96, 'VRCON': 0x97, 'TXSTA': 0x98,
+                        'SPBRG': 0x99, 'SPBRGH': 0x9A, 'PWM1CON': 0x9B, 'ECCPAS': 0x9C, 'PSTRCON': 0x9D,
+                        'ADRESL': 0x9E, 'ADCON1': 0x9F,
+                        'WDTCON': 0x105, 'CM1CON0': 0x107, 'CM2CON0': 0x108, 'CM2CON1': 0x109,
+                        'EEDATA': 0x10C, 'EEADR': 0x10D, 'EEDATH': 0x10E, 'EEADRH': 0x10F,
+                        'SRCON': 0x185, 'BAUDCTL': 0x187, 'ANSEL': 0x188, 'ANSELH': 0x189,
+                        'EECON1': 0x18C, 'EECON2': 0x18D
+                    };
+                    if (regMap[upper] !== undefined) return regMap[upper];
+                    // Si no es un SFR conocido, se asume que es una dirección literal
+                    return parseInt(regName, 16) || 0;
+                };
+
+                // --- Función interna para parsear literales (constantes numéricas) ---
+                const parseLiteral = (str) => {
+                    str = str.trim().toUpperCase();
+                    if (str.startsWith('0X')) return parseInt(str, 16);
+                    if (str.startsWith('B\'')) return parseInt(str.slice(2, -1), 2);
+                    if (str.startsWith('D\'')) return parseInt(str.slice(2, -1), 10);
+                    if (str.startsWith('H\'')) return parseInt(str.slice(2, -1), 16);
+                    if (str.startsWith('\'') && str.endsWith('\'')) return str.charCodeAt(1);
+                    if (!isNaN(parseInt(str, 10))) return parseInt(str, 10);
+                    // Si es una etiqueta o constante, se supone que fue resuelta por el ensamblador
+                    return parseInt(str, 16) || 0;
+                };
+
+                // --- SWITCH DE INSTRUCCIONES (35 instrucciones) ---
+                switch (mnemonic) {
+                    // === Operaciones orientadas a byte ===
+                    case 'ADDWF': // Suma W con f
+                        f = getRegAddr(ops[0]);
+                        d = (ops.length > 1 && ops[1].toUpperCase() === 'W') ? 'W' : 'F';
+                        const add_val = this.readMem(f);
+                        res = this.W + add_val;
+                        digitCarry = ((this.W & 0x0F) + (add_val & 0x0F)) > 0x0F;
+                        this.updateFlags((res & 0xFF) === 0, digitCarry, res > 0xFF);
+                        if (d === 'W') this.W = res & 0xFF;
+                        else this.writeMem(f, res & 0xFF);
+                        break;
+
+                    case 'ANDWF': // AND entre W y f
+                        f = getRegAddr(ops[0]);
+                        d = (ops.length > 1 && ops[1].toUpperCase() === 'W') ? 'W' : 'F';
+                        res = this.W & this.readMem(f);
+                        this.updateFlags(res === 0);
+                        if (d === 'W') this.W = res;
+                        else this.writeMem(f, res);
+                        break;
+
+                    case 'CLRF':  // Limpia f
+                        f = getRegAddr(ops[0]);
+                        this.writeMem(f, 0);
+                        this.updateFlags(true);  // Z=1
+                        break;
+
+                    case 'CLRW':  // Limpia W
+                        this.W = 0;
+                        this.updateFlags(true);
+                        break;
+
+                    case 'COMF':  // Complementa f
+                        f = getRegAddr(ops[0]);
+                        d = (ops.length > 1 && ops[1].toUpperCase() === 'W') ? 'W' : 'F';
+                        res = (~this.readMem(f)) & 0xFF;
+                        this.updateFlags(res === 0);
+                        if (d === 'W') this.W = res;
+                        else this.writeMem(f, res);
+                        break;
+
+                    case 'DECF':  // Decrementa f
+                        f = getRegAddr(ops[0]);
+                        d = (ops.length > 1 && ops[1].toUpperCase() === 'W') ? 'W' : 'F';
+                        res = (this.readMem(f) - 1) & 0xFF;
+                        this.updateFlags(res === 0);
+                        if (d === 'W') this.W = res;
+                        else this.writeMem(f, res);
+                        break;
+
+                    case 'DECFSZ': // Decrementa f, salta si cero
+                        f = getRegAddr(ops[0]);
+                        d = (ops.length > 1 && ops[1].toUpperCase() === 'W') ? 'W' : 'F';
+                        res = (this.readMem(f) - 1) & 0xFF;
+                        if (d === 'W') this.W = res;
+                        else this.writeMem(f, res);
+                        if (res === 0) { this.PC += 2; flowChanged = true; }
+                        break;
+
+                    case 'INCF':  // Incrementa f
+                        f = getRegAddr(ops[0]);
+                        d = (ops.length > 1 && ops[1].toUpperCase() === 'W') ? 'W' : 'F';
+                        res = (this.readMem(f) + 1) & 0xFF;
+                        this.updateFlags(res === 0);
+                        if (d === 'W') this.W = res;
+                        else this.writeMem(f, res);
+                        break;
+
+                    case 'INCFSZ': // Incrementa f, salta si cero
+                        f = getRegAddr(ops[0]);
+                        d = (ops.length > 1 && ops[1].toUpperCase() === 'W') ? 'W' : 'F';
+                        res = (this.readMem(f) + 1) & 0xFF;
+                        if (d === 'W') this.W = res;
+                        else this.writeMem(f, res);
+                        if (res === 0) { this.PC += 2; flowChanged = true; }
+                        break;
+
+                    case 'IORWF': // OR inclusivo entre W y f
+                        f = getRegAddr(ops[0]);
+                        d = (ops.length > 1 && ops[1].toUpperCase() === 'W') ? 'W' : 'F';
+                        res = this.W | this.readMem(f);
+                        this.updateFlags(res === 0);
+                        if (d === 'W') this.W = res;
+                        else this.writeMem(f, res);
+                        break;
+
+                    case 'MOVF':  // Mueve f (a W o a sí mismo)
+                        f = getRegAddr(ops[0]);
+                        d = (ops.length > 1 && ops[1].toUpperCase() === 'W') ? 'W' : 'F';
+                        res = this.readMem(f);
+                        this.updateFlags(res === 0);
+                        if (d === 'W') this.W = res;
+                        else this.writeMem(f, res);
+                        break;
+
+                    case 'MOVWF': // Mueve W a f
+                        f = getRegAddr(ops[0]);
+                        this.writeMem(f, this.W);
+                        break;
+
+                    case 'NOP':   // No operación
+                        break;
+
+                    case 'RLF':   // Rota a la izquierda a través del carry
+                        f = getRegAddr(ops[0]);
+                        d = (ops.length > 1 && ops[1].toUpperCase() === 'W') ? 'W' : 'F';
+                        const carry_in = (this.STATUS & 1);
+                        const rlf_val = this.readMem(f);
+                        const newC = (rlf_val >> 7) & 1;
+                        res = ((rlf_val << 1) | carry_in) & 0xFF;
+                        this.updateFlags(undefined, undefined, newC);
+                        if (d === 'W') this.W = res;
+                        else this.writeMem(f, res);
+                        break;
+
+                    case 'RRF':   // Rota a la derecha a través del carry
+                        f = getRegAddr(ops[0]);
+                        d = (ops.length > 1 && ops[1].toUpperCase() === 'W') ? 'W' : 'F';
+                        const rrf_val = this.readMem(f);
+                        const newC2 = rrf_val & 1;
+                        res = (rrf_val >> 1) | ((this.STATUS & 1) << 7);
+                        this.updateFlags(undefined, undefined, newC2);
+                        if (d === 'W') this.W = res;
+                        else this.writeMem(f, res);
+                        break;
+
+                    case 'SUBWF': // Resta W de f
+                        f = getRegAddr(ops[0]);
+                        d = (ops.length > 1 && ops[1].toUpperCase() === 'W') ? 'W' : 'F';
+                        const sub_val = this.readMem(f);
+                        res = sub_val - this.W;
+                        borrow = this.W > sub_val;
+                        digitBorrow = ((sub_val & 0x0F) - (this.W & 0x0F)) < 0;
+                        this.updateFlags((res & 0xFF) === 0, !digitBorrow, !borrow);
+                        if (d === 'W') this.W = res & 0xFF;
+                        else this.writeMem(f, res & 0xFF);
+                        break;
+
+                    case 'SWAPF': // Intercambia nibbles de f
+                        f = getRegAddr(ops[0]);
+                        d = (ops.length > 1 && ops[1].toUpperCase() === 'W') ? 'W' : 'F';
+                        const swap_val = this.readMem(f);
+                        res = ((swap_val << 4) & 0xF0) | ((swap_val >> 4) & 0x0F);
+                        if (d === 'W') this.W = res;
+                        else this.writeMem(f, res);
+                        break;
+
+                    case 'XORWF': // XOR entre W y f
+                        f = getRegAddr(ops[0]);
+                        d = (ops.length > 1 && ops[1].toUpperCase() === 'W') ? 'W' : 'F';
+                        res = this.W ^ this.readMem(f);
+                        this.updateFlags(res === 0);
+                        if (d === 'W') this.W = res;
+                        else this.writeMem(f, res);
+                        break;
+
+                    // === Operaciones orientadas a bit ===
+                    case 'BCF':   // Limpia bit en f
+                        f = getRegAddr(ops[0]);
+                        b = parseLiteral(ops[1]);
+                        this.writeMem(f, this.readMem(f) & ~(1 << b));
+                        break;
+
+                    case 'BSF':   // Pone a 1 bit en f
+                        f = getRegAddr(ops[0]);
+                        b = parseLiteral(ops[1]);
+                        this.writeMem(f, this.readMem(f) | (1 << b));
+                        break;
+
+                    case 'BTFSC': // Salta si bit en f está a 0
+                        f = getRegAddr(ops[0]);
+                        b = parseLiteral(ops[1]);
+                        if (!((this.readMem(f) >> b) & 1)) { this.PC += 2; flowChanged = true; }
+                        break;
+
+                    case 'BTFSS': // Salta si bit en f está a 1
+                        f = getRegAddr(ops[0]);
+                        b = parseLiteral(ops[1]);
+                        if ((this.readMem(f) >> b) & 1) { this.PC += 2; flowChanged = true; }
+                        break;
+
+                    // === Operaciones con literales y de control ===
+                    case 'ADDLW': // Suma literal a W
+                        k = parseLiteral(ops[0]);
+                        res = this.W + k;
+                        digitCarry = ((this.W & 0x0F) + (k & 0x0F)) > 0x0F;
+                        this.updateFlags((res & 0xFF) === 0, digitCarry, res > 0xFF);
+                        this.W = res & 0xFF;
+                        break;
+
+                    case 'ANDLW': // AND literal con W
+                        this.W = this.W & parseLiteral(ops[0]);
+                        this.updateFlags(this.W === 0);
+                        break;
+
+                    case 'CALL':  // Llamada a subrutina
+                        if (this.stack.length >= 8) throw new Error("Stack overflow");
+                        this.stack.push(this.PC + 1);
+                        this.PC = this.resolveAddress(ops[0]);
+                        flowChanged = true;
+                        break;
+
+                    case 'CLRWDT': // Limpia Watchdog timer (y prescaler de TMR0)
+                        this.clearWDT();
+                        this._tmr0PrescaleCtr = 0;
+                        this.STATUS |= 0x18; // !TO=1, !PD=1
+                        this.writeMem(0x03, this.STATUS);
+                        break;
+
+                    case 'GOTO':  // Salto incondicional
+                        this.PC = this.resolveAddress(ops[0]);
+                        flowChanged = true;
+                        break;
+
+                    case 'IORLW': // OR inclusivo literal con W
+                        this.W = this.W | parseLiteral(ops[0]);
+                        this.updateFlags(this.W === 0);
+                        break;
+
+                    case 'MOVLW': // Mueve literal a W
+                        this.W = parseLiteral(ops[0]);
+                        break;
+
+                    case 'RETFIE': // Retorno de interrupción
+                        if (this.stack.length > 0) {
+                            this.PC = this.stack.pop();
+                        } else {
+                            this.PC = 0;
+                        }
+                        // Habilitar interrupciones globales (GIE = 1)
+                        this.writeMem(0x0B, this.readMem(0x0B) | 0x80);
+                        flowChanged = true;
+                        break;
+
+                    case 'RETLW': // Retorno con literal en W
+                        this.W = parseLiteral(ops[0]);
+                        if (this.stack.length > 0) {
+                            this.PC = this.stack.pop();
+                        } else {
+                            this.PC = 0;
+                        }
+                        flowChanged = true;
+                        break;
+
+                    case 'RETURN': // Retorno de subrutina
+                        if (this.stack.length > 0) {
+                            this.PC = this.stack.pop();
+                        } else {
+                            this.PC = 0;
+                        }
+                        flowChanged = true;
+                        break;
+
+                    case 'SLEEP': // Modo de bajo consumo (no implementado)
+                        break;
+
+                    case 'SUBLW': // Resta W de literal
+                        k = parseLiteral(ops[0]);
+                        res = k - this.W;
+                        borrow = this.W > k;
+                        digitBorrow = ((k & 0x0F) - (this.W & 0x0F)) < 0;
+                        this.updateFlags((res & 0xFF) === 0, !digitBorrow, !borrow);
+                        this.W = res & 0xFF;
+                        break;
+
+                    case 'XORLW': // XOR literal con W
+                        this.W = this.W ^ parseLiteral(ops[0]);
+                        this.updateFlags(this.W === 0);
+                        break;
+
+                    default:
+                        throw new Error(`Instrucción no soportada: ${mnemonic}`);
+                }
+
+                // Incremento del PC si no hubo salto o llamada
+                if (!flowChanged) this.PC++;
+                this.PC &= 0x1FFF; // Límite de 13 bits
+            }
+
+            /**
+             * Actualiza los flags Z, DC, C del registro STATUS
+             * @param {boolean|undefined} z - Zero flag
+             * @param {boolean|undefined} dc - Digit Carry flag
+             * @param {boolean|undefined} c - Carry flag
+             */
+            updateFlags(z, dc, c) {
+                if (z !== undefined) {
+                    if (z) this.STATUS |= 0x04; else this.STATUS &= ~0x04;
+                }
+                if (dc !== undefined) {
+                    if (dc) this.STATUS |= 0x02; else this.STATUS &= ~0x02;
+                }
+                if (c !== undefined) {
+                    if (c) this.STATUS |= 0x01; else this.STATUS &= ~0x01;
+                }
+                this.writeMem(0x03, this.STATUS);
+            }
+
+            /**
+             * Resuelve la dirección de una etiqueta o literal (para CALL/GOTO)
+             * La dirección ya debería venir resuelta por el ensamblador.
+             */
+            resolveAddress(lbl) {
+                return parseInt(lbl, 16) || 0;
+            }
+
+            // =========================================================================
+            //  PERSISTENCIA DEL ESTADO (Guardar/Cargar sesión de simulación)
+            // =========================================================================
+
+            /**
+             * Guarda una instantánea completa del estado del emulador en formato JSON.
+             * Incluye RAM, registros internos, periféricos, breakpoints, etc.
+             * @returns {string} Instantánea en JSON
+             */
+            saveSnapshot() {
+                return JSON.stringify({
+                    ram: Array.from(this.ram),
+                    W: this.W,
+                    PC: this.PC,
+                    STATUS: this.STATUS,
+                    FSR: this.FSR,
+                    PCLATH: this.PCLATH,
+                    stack: this.stack.slice(),
+                    programLoaded: this.programLoaded,
+                    analogValues: { ...this.analogValues },
+                    lcd: {
+                        ...this.lcd,
+                        line0: this.lcd.line0.slice(),
+                        line1: this.lcd.line1.slice()
+                    },
+                    inputPins: {
+                        PORTA: { ...this.inputPins.PORTA },
+                        PORTB: { ...this.inputPins.PORTB }
+                    },
+                    breakpoints: [...this.breakpoints],
+                    cycleCount: this.cycleCount,
+                    configBits: { ...this.configBits },
+                    clockFreq: this.clockFreq,
+                    _tmr0PrescaleCtr: this._tmr0PrescaleCtr || 0,
+                    wdtCounter: this.wdtCounter
+                });
+            }
+
+            /**
+             * Carga una instantánea previamente guardada y restaura el estado del emulador.
+             * @param {string} json - Instantánea en formato JSON
+             */
+            loadSnapshot(json) {
+                const s = JSON.parse(json);
+                this.ram = new Uint8Array(s.ram);
+                this.W = s.W;
+                this.PC = s.PC;
+                this.STATUS = s.STATUS;
+                this.FSR = s.FSR;
+                this.PCLATH = s.PCLATH;
+                this.stack = s.stack;
+                this.programLoaded = s.programLoaded;
+                this.analogValues = s.analogValues;
+                this.lcd = s.lcd;
+                this.lcd.line0 = [...s.lcd.line0];
+                this.lcd.line1 = [...s.lcd.line1];
+                this.inputPins.PORTA = { ...s.inputPins.PORTA };
+                this.inputPins.PORTB = { ...s.inputPins.PORTB };
+                this.breakpoints = new Set(s.breakpoints);
+                this.cycleCount = s.cycleCount;
+                this.configBits = s.configBits || {};
+                this.clockFreq = s.clockFreq || 4000000;
+                this._tmr0PrescaleCtr = s._tmr0PrescaleCtr || 0;
+                this.wdtCounter = s.wdtCounter || 0;
+            }
+        }
+        // =============================================================================
+        // FRAGMENTO 3: Funciones de UI – Protoboard y Ventanas de Depuración
+        // =============================================================================
+        // Este fragmento contiene todas las funciones necesarias para la interfaz visual:
+        // - Construcción de la protoboard (pines, periféricos virtuales)
+        // - Actualización en tiempo real de la protoboard
+        // - Manejo de entradas digitales y analógicas
+        // - Funciones de las ventanas de depuración (memoria, registros, pila,
+        //   analizador de señales, breakpoints)
+        // =============================================================================
+
+        // ---------- PROTOBOARD ----------
+
+        /**
+         * Genera el HTML de la protoboard con pines del PIC, entradas analógicas,
+         * pulsadores digitales, LEDs, display 7-segmentos, LCD y PWM.
+         */
+        function genProtoboardHTML() {
+            return `
+    <div class="proto-layout">
+        <div class="pic-module">
+            <!-- Representación de los 40 pines del encapsulado DIP -->
+            <div class="pic-chip" id="picPins"></div>
+            <div style="text-align:center; margin-bottom:4px;">
+                <strong>PIC16F887</strong>
+            </div>
+
+            <!-- Entradas analógicas simuladas con sliders -->
+            <div class="peripheral-box">
+                <h4>Entradas Analógicas</h4>
+                <div class="slider-cell">
+                    <label>RA0</label>
+                    <input type="range" id="anaRA0" min="0" max="1023" value="0" oninput="updateAnalog(0,this.value)">
+                    <span id="ra0val">0</span>
+                </div>
+                <div class="slider-cell">
+                    <label>RA1</label>
+                    <input type="range" id="anaRA1" min="0" max="1023" value="0" oninput="updateAnalog(1,this.value)">
+                    <span id="ra1val">0</span>
+                </div>
+                <div class="slider-cell">
+                    <label>RA2</label>
+                    <input type="range" id="anaRA2" min="0" max="1023" value="0" oninput="updateAnalog(2,this.value)">
+                    <span id="ra2val">0</span>
+                </div>
+                <div class="slider-cell">
+                    <label>RA3</label>
+                    <input type="range" id="anaRA3" min="0" max="1023" value="0" oninput="updateAnalog(3,this.value)">
+                    <span id="ra3val">0</span>
+                </div>
+                <div class="slider-cell">
+                    <label>RA5</label>
+                    <input type="range" id="anaRA5" min="0" max="1023" value="0" oninput="updateAnalog(5,this.value)">
+                    <span id="ra5val">0</span>
+                </div>
+            </div>
+
+            <!-- Pulsadores digitales (momentáneos) -->
+            <div class="peripheral-box">
+                <h4>Pulsadores digitales</h4>
+                <button class="btn-virt" onmousedown="setInput('PORTA',0,1)" onmouseup="setInput('PORTA',0,0)">RA0 (btn)</button>
+                <button class="btn-virt" onmousedown="setInput('PORTA',1,1)" onmouseup="setInput('PORTA',1,0)">RA1 (btn)</button>
+                <button class="btn-virt" onmousedown="setInput('PORTB',0,1)" onmouseup="setInput('PORTB',0,0)">RB0 (btn)</button>
+            </div>
+        </div>
+
+        <!-- Periféricos de salida y visualización -->
+        <div style="flex:2; display:flex; flex-direction:column; gap:10px;">
+            <!-- LEDs conectados al PORTB -->
+            <div class="peripheral-box">
+                <h4>LEDs PORTB</h4>
+                <div class="led-row" id="ledsPortB"></div>
+            </div>
+
+            <!-- Display 7 segmentos multiplexado (PORTD segmentos, PORTE<2:0> habilitadores) -->
+            <div class="peripheral-box">
+                <h4>Display 7 Segmentos</h4>
+                <div class="sevenseg" id="sevenSegDisplay"></div>
+                <small style="color:#aaa;">PORTD segmentos, PORTE&lt;2:0&gt; hab</small>
+            </div>
+
+            <!-- LCD 16x2 en modo 4 bits (PORTD datos, RE0=RS, RE1=E) -->
+            <div class="peripheral-box">
+                <h4>LCD 16x2 (PORTD+RE0/RE1)</h4>
+                <div class="lcd-virtual" id="lcdScreen"></div>
+            </div>
+
+            <!-- Barra de PWM (CCP1 en RC2) -->
+            <div class="peripheral-box">
+                <h4>PWM (CCP1 - RC2)</h4>
+                <div style="width:100%; height:12px; background:#333;">
+                    <div id="pwmBar" style="height:100%; width:0%; background:#0f0;"></div>
+                </div>
+                <span style="color:#ccc;" id="pwmDuty">Duty: 0%</span>
+            </div>
+        </div>
+    </div>`;
+        }
+
+        /**
+         * Actualiza toda la protoboard según el estado actual del emulador.
+         * Se llama después de cada paso de simulación o cambio de entrada.
+         */
+        function updateProtoboard() {
+            const emu = window.emu;
+            if (!emu) return;
+
+            // --- Actualizar los pines gráficos del chip ---
+            const picPins = document.getElementById('picPins');
+            if (picPins) {
+                // Nombres de los pines en orden de encapsulado DIP40
+                const pinNames = [
+                    'RE3/MCLR', 'RA0', 'RA1', 'RA2', 'RA3', 'RA4', 'RA5', 'Vss',
+                    'RA7/OSC1', 'RA6/OSC2', 'RC0', 'RC1', 'RC2', 'RC3', 'RC4', 'RC5',
+                    'RC6', 'RC7', 'Vss', 'Vdd', 'RB0', 'RB1', 'RB2', 'RB3',
+                    'RB4', 'RB5', 'RB6', 'RB7', 'Vdd', 'Vss', 'RD0', 'RD1',
+                    'RD2', 'RD3', 'RD4', 'RD5', 'RD6', 'RD7', 'Vss', 'Vdd',
+                    'RE0', 'RE1', 'RE2', 'Vdd', 'Vss', 'RD7', 'RD6', 'RD5',
+                    'RD4', 'RC7', 'RC6', 'RC5', 'RC4', 'RD3', 'RD2'
+                ];
+                let html = '';
+                for (let i = 0; i < 40; i++) {
+                    let name = pinNames[i] || '??';
+                    let state = false;
+                    // Determinar el estado lógico del pin según su función
+                    if (name.startsWith('RA')) {
+                        let bit = parseInt(name[2]);
+                        state = (emu._readPortA() >> bit) & 1;
+                    } else if (name.startsWith('RB')) {
+                        let bit = parseInt(name[2]);
+                        state = (emu._readPortB() >> bit) & 1;
+                    } else if (name.startsWith('RC')) {
+                        let bit = parseInt(name[2]);
+                        let tris = emu.ram[0x87];
+                        let latch = emu.ram[0x07];
+                        let isInput = (tris >> bit) & 1;
+                        state = isInput ? 0 : (latch >> bit) & 1;
+                    } else if (name.startsWith('RD')) {
+                        let bit = parseInt(name[2]);
+                        let tris = emu.ram[0x88];
+                        let latch = emu.ram[0x08];
+                        let isInput = (tris >> bit) & 1;
+                        state = isInput ? 0 : (latch >> bit) & 1;
+                    } else if (name.startsWith('RE')) {
+                        let bit = parseInt(name[2]);
+                        let latch = emu.ram[0x09];
+                        state = (latch >> bit) & 1;
+                    }
+                    html += `<div class="pin ${state ? 'high' : 'low'}" title="${name}">${name}</div>`;
+                }
+                picPins.innerHTML = html;
+            }
+
+            // --- LEDs del PORTB ---
+            const ledsDiv = document.getElementById('ledsPortB');
+            if (ledsDiv) {
+                let portb = emu.ram[0x06];
+                let trisb = emu.ram[0x86];
+                let html = '';
+                for (let i = 0; i < 8; i++) {
+                    let output = !((trisb >> i) & 1);         // 0 = salida
+                    let on = output && ((portb >> i) & 1);
+                    html += `<div class="led-item"><span>RB${i}</span><div class="led ${on ? 'on' : ''}"></div></div>`;
+                }
+                ledsDiv.innerHTML = html;
+            }
+
+            // --- Display 7 segmentos multiplexado ---
+            const segDisp = document.getElementById('sevenSegDisplay');
+            if (segDisp) {
+                const segMap = {
+                    0x3F: '0', 0x06: '1', 0x5B: '2', 0x4F: '3', 0x66: '4', 0x6D: '5',
+                    0x7D: '6', 0x07: '7', 0x7F: '8', 0x6F: '9', 0x77: 'A', 0x7C: 'b',
+                    0x39: 'C', 0x5E: 'd', 0x79: 'E', 0x71: 'F'
+                };
+                let portd = emu.ram[0x08];
+                let porte = emu.ram[0x09];
+                let enables = porte & 0x07;   // RE2:RE0
+                let digits = [];
+                for (let d = 0; d < 3; d++) {
+                    let active = !((enables >> d) & 1);   // Habilitador bajo activo
+                    if (active) {
+                        let pattern = portd & 0x7F;
+                        digits.push(segMap[pattern] || '?');
+                    } else {
+                        digits.push(' ');
+                    }
+                }
+                segDisp.textContent = digits.join('   ');
+            }
+
+            // --- LCD 16x2 virtual ---
+            const lcdEl = document.getElementById('lcdScreen');
+            if (lcdEl) {
+                lcdEl.innerHTML = `<div>${emu.lcd.line0.join('')}</div><div>${emu.lcd.line1.join('')}</div>`;
+            }
+
+            // --- Barra de PWM (CCP1) ---
+            const pwmBar = document.getElementById('pwmBar');
+            const pwmDuty = document.getElementById('pwmDuty');
+            if (pwmBar && pwmDuty) {
+                let ccp1con = emu.ram[0x17];
+                // Solo si está en modo PWM (CCP1M3:CCP1M0 = 11xx)
+                if ((ccp1con & 0x0F) === 0x0C) {
+                    let pr2 = emu.ram[0x92];
+                    // Duty cycle: CCPR1L + CCP1CON<5:4>
+                    let duty = ((ccp1con & 0x30) >> 4) | (emu.ram[0x15] << 2);
+                    let period = (pr2 + 1) * 4;
+                    let percent = Math.round((duty / period) * 100);
+                    pwmBar.style.width = percent + '%';
+                    pwmDuty.textContent = `Duty: ${percent}%`;
+                } else {
+                    pwmBar.style.width = '0%';
+                    pwmDuty.textContent = 'Duty: 0% (no PWM)';
+                }
+            }
+        }
+
+        /**
+         * Establece el valor de un pin de entrada digital (PORTA o PORTB).
+         * Se llama desde los pulsadores virtuales de la protoboard.
+         * @param {string} port - 'PORTA' o 'PORTB'
+         * @param {number} pin - Número de pin (0-7)
+         * @param {number} value - 0 o 1
+         */
+        function setInput(port, pin, value) {
+            if (window.emu) window.emu.inputPins[port][pin] = value;
+        }
+
+        /**
+         * Actualiza el valor de una entrada analógica y el slider correspondiente.
+         * @param {number} pin - Número de canal (0,1,2,3,5)
+         * @param {number|string} value - Valor de 0 a 1023
+         */
+        function updateAnalog(pin, value) {
+            if (window.emu) {
+                window.emu.analogValues[pin] = parseInt(value);
+                const span = document.getElementById(`ra${pin}val`);
+                if (span) span.textContent = value;
+            }
+        }
+
+        // ---------- VENTANAS DE DEPURACIÓN ----------
+
+        /**
+         * Actualiza el contenido del visor de memoria RAM y Flash.
+         * @param {HTMLElement} contentDiv - Elemento contenedor de la ventana
+         */
+        function updateMemoryViewer(contentDiv) {
+            const emu = window.emu;
+            if (!emu) return;
+            let html = '<div style="margin-bottom:5px;"><strong>RAM (Bancos 0-3)</strong></div>';
+            html += '<div class="mem-grid">';
+            for (let i = 0; i < 256; i++) {
+                const val = emu.ram[i];
+                html += `<div class="mem-cell" title="0x${i.toString(16).padStart(3, '0')}">${val.toString(16).padStart(2, '0').toUpperCase()}</div>`;
+            }
+            html += '</div>';
+            html += '<div style="margin-top:10px;"><strong>Flash (Programa)</strong></div>';
+            html += '<div class="mem-grid">';
+            for (let i = 0; i < 64; i++) {
+                const inst = emu.flash[i];
+                const code = inst ? inst.mnemonic : '0000';
+                html += `<div class="mem-cell" title="0x${i.toString(16).padStart(4, '0')}">${code}</div>`;
+            }
+            html += '</div>';
+            contentDiv.innerHTML = html;
+        }
+
+        /**
+         * Actualiza el visor de registros SFR (tabla con valores y bits).
+         * @param {HTMLElement} contentDiv
+         */
+        function updateRegisterViewer(contentDiv) {
+            const emu = window.emu;
+            if (!emu) return;
+            const regs = [
+                { addr: 0x02, name: 'PCL' }, { addr: 0x03, name: 'STATUS' }, { addr: 0x04, name: 'FSR' },
+                { addr: 0x05, name: 'PORTA' }, { addr: 0x06, name: 'PORTB' }, { addr: 0x07, name: 'PORTC' },
+                { addr: 0x08, name: 'PORTD' }, { addr: 0x09, name: 'PORTE' }, { addr: 0x0A, name: 'PCLATH' },
+                { addr: 0x0B, name: 'INTCON' }, { addr: 0x1F, name: 'ADCON0' }, { addr: 0x9F, name: 'ADCON1' },
+                { addr: 0x188, name: 'ANSEL' }, { addr: 0x85, name: 'TRISA' }, { addr: 0x86, name: 'TRISB' },
+                { addr: 0x87, name: 'TRISC' }, { addr: 0x88, name: 'TRISD' }, { addr: 0x89, name: 'TRISE' },
+                { addr: 0x81, name: 'OPTION_REG' }, { addr: 0x0C, name: 'PIR1' }, { addr: 0x8C, name: 'PIE1' }
+            ];
+            let table = '<table class="reg-table"><tr><th>Registro</th><th>Valor</th><th>Bits</th></tr>';
+            for (const reg of regs) {
+                const val = emu.readMem(reg.addr);
+                let bitsHtml = '';
+                for (let i = 7; i >= 0; i--) {
+                    const bit = (val >> i) & 1;
+                    bitsHtml += `<span class="bit-item ${bit ? 'set' : ''}">${bit}</span>`;
+                }
+                table += `<tr><td>${reg.name}</td><td>0x${val.toString(16).padStart(2, '0')}</td><td><div class="bit-group">${bitsHtml}</div></td></tr>`;
+            }
+            table += '</table>';
+            contentDiv.innerHTML = table;
+        }
+
+        /**
+         * Actualiza el visor de la pila de llamadas (stack de 8 niveles).
+         * @param {HTMLElement} contentDiv
+         */
+        function updateStackViewer(contentDiv) {
+            const emu = window.emu;
+            if (!emu) return;
+            let html = '<ul class="stack-list">';
+            for (let i = 0; i < 8; i++) {
+                if (i < emu.stack.length) {
+                    html += `<li>Nivel ${i}: 0x${emu.stack[i].toString(16).padStart(4, '0')}</li>`;
+                } else {
+                    html += `<li>Nivel ${i}: ---</li>`;
+                }
+            }
+            html += '</ul>';
+            contentDiv.innerHTML = html;
+        }
+
+        /**
+         * Genera el contenido HTML del analizador lógico (canvas).
+         * Se llama al abrir la ventana.
+         * @returns {string} HTML con canvas y botón limpiar.
+         */
+        function openSignalAnalyzer() {
+            return '<canvas id="signalCanvas" width="600" height="200" style="background:#fff;"></canvas><br><button class="btn" onclick="clearSignals()">Limpiar</button>';
+        }
+
+        /**
+         * Dibuja las señales almacenadas en el historial del emulador en el canvas.
+         */
+        function drawSignals() {
+            const canvas = document.getElementById('signalCanvas');
+            if (!canvas || !window.emu) return;
+            const ctx = canvas.getContext('2d');
+            const emu = window.emu;
+            const history = emu.signalHistory;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            if (history.length < 2) return;
+
+            // Definir colores para cada línea
+            const colors = ['#e41a1c', '#377eb8', '#4daf4a', '#984ea3', '#ff7f00', '#ffff33', '#a65628', '#f781bf'];
+            ctx.lineWidth = 1;
+            // Dibujar PORTB bit a bit
+            for (let p = 0; p < 8; p++) {
+                ctx.strokeStyle = colors[p];
+                ctx.beginPath();
+                for (let i = 0; i < history.length; i++) {
+                    const x = (i / (history.length - 1)) * canvas.width;
+                    const y = 20 + p * 15 - ((history[i].portb >> p) & 1) * 10;
+                    if (i === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                }
+                ctx.stroke();
+                ctx.fillStyle = colors[p];
+                ctx.fillText(`RB${p}`, 5, 20 + p * 15 - 2);
+            }
+        }
+
+        /**
+         * Limpia el historial de señales y redibuja el canvas.
+         */
+        function clearSignals() {
+            if (window.emu) window.emu.signalHistory = [];
+            drawSignals();
+        }
+
+        /**
+         * Actualiza la lista de breakpoints en la ventana correspondiente.
+         * @param {HTMLElement} contentDiv
+         */
+        function updateBreakpointsWindow(contentDiv) {
+            const emu = window.emu;
+            if (!emu) return;
+            let html = '<ul class="bp-list" id="bpList">';
+            for (const addr of emu.breakpoints) {
+                html += `<li>0x${addr.toString(16).padStart(4, '0')} <button class="btn" onclick="removeBP(${addr})">X</button></li>`;
+            }
+            html += '</ul>';
+            html += '<input type="text" id="newBP" placeholder="0x0000" style="width:80px;"> <button class="btn" onclick="addBP()">Añadir</button>';
+            contentDiv.innerHTML = html;
+        }
+
+        /**
+         * Añade un nuevo breakpoint a partir del campo de texto.
+         */
+        function addBP() {
+            const input = document.getElementById('newBP');
+            if (input && window.emu) {
+                const addr = parseInt(input.value, 16);
+                if (!isNaN(addr)) window.emu.breakpoints.add(addr);
+                // Re-construir la lista
+                const bpParent = document.getElementById('bpList')?.parentElement;
+                if (bpParent) updateBreakpointsWindow(bpParent);
+            }
+        }
+
+        /**
+         * Elimina un breakpoint por su dirección.
+         * @param {number} addr
+         */
+        function removeBP(addr) {
+            if (window.emu) window.emu.breakpoints.delete(addr);
+            const bpParent = document.getElementById('bpList')?.parentElement;
+            if (bpParent) updateBreakpointsWindow(bpParent);
+        }
+
+        /**
+         * Actualiza todas las ventanas de depuración abiertas (memoria, registros,
+         * pila, breakpoints, analizador de señales). Debe llamarse después de cada
+         * paso de simulación o cuando se abra una ventana.
+         */
+        function refreshDebugWindows() {
+            // Buscar ventanas por título y actualizarlas
+            const wins = window.wm ? window.wm.windows : [];
+            for (const w of wins) {
+                if (w.title === 'Visor de Memoria') {
+                    updateMemoryViewer(w.content);
+                } else if (w.title === 'Registros SFR') {
+                    updateRegisterViewer(w.content);
+                } else if (w.title === 'Pila (Stack)') {
+                    updateStackViewer(w.content);
+                } else if (w.title === 'Breakpoints') {
+                    updateBreakpointsWindow(w.content);
+                } else if (w.title === 'Analizador de Señales') {
+                    drawSignals();
+                }
+            }
+        }
+
+        // =============================================================================
+        // FRAGMENTO 4: Inicialización de la UI – Ventanas, editor, botones y menús
+        // =============================================================================
+        // Este último fragmento contiene la creación del escritorio, las ventanas
+        // principales (protoboard, editor, build output), la configuración de CodeMirror,
+        // los eventos de los botones de simulación, los menús desplegables y la lógica
+        // de guardado/carga de estado.
+        // =============================================================================
+
+        // ====================== INICIALIZACIÓN DE OBJETOS GLOBALES ======================
+        const desktop = document.getElementById('desktop');
+        const wm = new WindowManager(desktop);
+        window.wm = wm;                         // Exponer wm para refreshDebugWindows
+
+        const assembler = new Assembler();
+        const emulator = new PICEmulator();
+        window.emu = emulator;                 // Referencia global al emulador
+
+        let runInterval = null;                // Intervalo de ejecución continua
+        let simSpeed = 100;                    // Instrucciones por segundo (por defecto)
+
+        /**
+         * Muestra un mensaje en la ventana de Build Output.
+         * @param {string} txt - Texto a mostrar
+         */
+        function logBuild(txt) {
+            const out = document.getElementById('buildOutput');
+            if (out) out.textContent = txt;
+        }
+
+        /**
+         * Ensambla el código del editor y carga el programa en el emulador.
+         * También aplica los fusibles de configuración.
+         */
+        function assembleCode() {
+            const cm = window.codeEditor;
+            const code = cm ? cm.getValue() : '';
+            const ok = assembler.parse(code, cm);
+
+            if (ok) {
+                emulator.applyConfigBits(assembler.configBits);
+                emulator.loadProgram(assembler.instructions);
+                logBuild(`Ensamblado OK. ${assembler.instructions.length} instr. Fuses: WDT=${emulator.configBits.WDT}`);
+                if (cm) cm.clearGutter('CodeMirror-lint-markers');
+            } else {
+                logBuild('Errores:\n' + assembler.errors.join('\n'));
+                // Marcar líneas con error en CodeMirror
+                if (cm) {
+                    cm.clearGutter('CodeMirror-lint-markers');
+                    const errorLines = assembler.errors
+                        .map(e => {
+                            const match = e.match(/Línea (\d+)/);
+                            return match ? parseInt(match[1]) - 1 : -1;
+                        })
+                        .filter(line => line >= 0);
+                    for (const line of errorLines) {
+                        cm.setGutterMarker(line, 'CodeMirror-lint-markers', document.createTextNode('●'));
+                    }
+                }
+            }
+        }
+
+        // ====================== BARRA DE HERRAMIENTAS DEL EDITOR ======================
+        /**
+         * Retorna el HTML de la barra de herramientas del editor.
+         */
+        function createToolbar() {
+            return `
+        <button id="assembleBtn" class="btn">Ensamblar</button>
+        <button id="stepBtn" class="btn">Paso</button>
+        <button id="runBtn" class="btn">▶ Ejecutar</button>
+        <button id="stopBtn" class="btn">⏹ Detener</button>
+        <button id="resetBtn" class="btn">↩ Reset</button>
+        <select id="speedSelect">
+            <option value="1">1 Hz</option>
+            <option value="10">10 Hz</option>
+            <option value="100" selected>100 Hz</option>
+            <option value="1000">1 kHz</option>
+        </select>
+        <span style="margin-left:10px;">Reloj:</span>
+        <select id="clockSelect">
+            <option value="4000000">4 MHz</option>
+            <option value="8000000">8 MHz</option>
+            <option value="20000000">20 MHz</option>
+        </select>
+        <button id="saveStateBtn" class="btn">💾 Guardar</button>
+        <button id="loadStateBtn" class="btn">📂 Cargar</button>
+    `;
+        }
+
+        // ====================== CREACIÓN DE VENTANAS PRINCIPALES ======================
+
+        // --- Ventana del editor de código ---
+        const editorDiv = document.createElement('div');
+        editorDiv.style.display = 'flex';
+        editorDiv.style.flexDirection = 'column';
+
+        const toolbarDiv = document.createElement('div');
+        toolbarDiv.innerHTML = createToolbar();
+
+        const cmContainer = document.createElement('div');
+        cmContainer.style.flex = '1';
+        const textarea = document.createElement('textarea');
+        textarea.id = 'codeEditor';
+        cmContainer.appendChild(textarea);
+
+        editorDiv.appendChild(toolbarDiv);
+        editorDiv.appendChild(cmContainer);
+        wm.create('Editor de Código', editorDiv, 850, 50, 520, 420);
+
+        // --- Ventana de salida de compilación (Build Output) ---
+        const outputDiv = document.createElement('div');
+        outputDiv.className = 'build-output';
+        outputDiv.id = 'buildOutput';
+        outputDiv.textContent = 'Listo.';
+        wm.create('Build Output', outputDiv, 850, 490, 520, 80);
+
+        // --- Ventana de la protoboard ---
+        const protoContainer = document.createElement('div');
+        protoContainer.innerHTML = genProtoboardHTML();
+        wm.create('Protoboard – Simulación', protoContainer.querySelector('.proto-layout'), 20, 50, 800, 550);
+
+        // ====================== INICIALIZACIÓN DE CODEMIRROR Y EVENTOS ======================
+        setTimeout(() => {
+            const cm = CodeMirror.fromTextArea(document.getElementById('codeEditor'), {
+                lineNumbers: true,
+                mode: 'gas',
+                theme: 'dracula',
+                indentUnit: 4,
+                tabSize: 4,
+                lineWrapping: true,
+                gutters: ['CodeMirror-lint-markers']
+            });
+
+            // Código de ejemplo inicial
+            cm.setValue(`; Contador con timer0
+    LIST P=16F887
+    #INCLUDE P16F887.INC
+    __CONFIG _FOSC_INTRC & _WDT_OFF
+    ORG 0x0000
+    GOTO INICIO
+    ORG 0x0004
+    RETFIE
+INICIO:
+    BANKSEL TRISB
+    CLRF   TRISB
+    BANKSEL PORTB
+    CLRF   PORTB
+    BANKSEL OPTION_REG
+    MOVLW  B'00000111' ; prescaler 256
+    MOVWF  OPTION_REG
+LOOP:
+    MOVF   TMR0,W
+    MOVWF  PORTB
+    GOTO   LOOP
+    END`);
+            cm.refresh();
+            window.codeEditor = cm;
+
+            // --- Asignación de eventos a los botones de la barra ---
+            document.getElementById('assembleBtn').onclick = assembleCode;
+
+            document.getElementById('stepBtn').onclick = () => {
+                emulator.step();
+                updateProtoboard();
+                refreshDebugWindows();
+            };
+
+            document.getElementById('runBtn').onclick = () => {
+                if (runInterval) clearInterval(runInterval);
+                simSpeed = parseInt(document.getElementById('speedSelect').value);
+                runInterval = setInterval(() => {
+                    emulator.step();
+                    updateProtoboard();
+                    refreshDebugWindows();
+                }, 1000 / simSpeed);
+            };
+
+            document.getElementById('stopBtn').onclick = () => {
+                if (runInterval) {
+                    clearInterval(runInterval);
+                    runInterval = null;
+                }
+            };
+
+            document.getElementById('resetBtn').onclick = () => {
+                if (runInterval) clearInterval(runInterval);
+                emulator.reset();
+                updateProtoboard();
+                refreshDebugWindows();
+            };
+
+            document.getElementById('clockSelect').onchange = (e) => {
+                emulator.clockFreq = parseInt(e.target.value);
+            };
+
+            // --- Guardado y carga del estado de simulación ---
+            document.getElementById('saveStateBtn').onclick = () => {
+                const state = emulator.saveSnapshot();
+                const blob = new Blob([state], { type: 'application/json' });
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = 'pic_sim_state.json';
+                a.click();
+            };
+
+            document.getElementById('loadStateBtn').onclick = () => {
+                const input = document.createElement('input');
+                input.type = 'file';
+                input.accept = '.json';
+                input.onchange = (e) => {
+                    const file = e.target.files[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                        emulator.loadSnapshot(reader.result);
+                        updateProtoboard();
+                        refreshDebugWindows();
+                    };
+                    reader.readAsText(file);
+                };
+                input.click();
+            };
+
+            // --- Actualización inicial de la protoboard ---
+            updateProtoboard();
+        }, 200);
+
+        // ====================== MENÚS SUPERIORES ======================
+
+        /**
+         * Menú "Ventanas": abre un dropdown con opciones de ventanas de depuración
+         */
+        document.getElementById('mnu-ventanas').onclick = (e) => {
+            const dropdown = document.createElement('div');
+            dropdown.style.cssText = 'position:absolute; background:#ECE9D8; border:1px solid #000; padding:2px; z-index:10000;';
+            dropdown.style.left = e.target.getBoundingClientRect().left + 'px';
+            dropdown.style.top = e.target.getBoundingClientRect().bottom + 'px';
+            dropdown.innerHTML = `
+        <div class="menu-item" style="padding:4px 8px;cursor:pointer;" data-action="memory">Visor de Memoria</div>
+        <div class="menu-item" style="padding:4px 8px;cursor:pointer;" data-action="registers">Registros SFR</div>
+        <div class="menu-item" style="padding:4px 8px;cursor:pointer;" data-action="stack">Pila (Stack)</div>
+        <div class="menu-item" style="padding:4px 8px;cursor:pointer;" data-action="signals">Analizador de Señales</div>
+        <div class="menu-item" style="padding:4px 8px;cursor:pointer;" data-action="breakpoints">Breakpoints</div>
+    `;
+            document.body.appendChild(dropdown);
+
+            const closeDropdown = (ev) => {
+                if (!dropdown.contains(ev.target)) {
+                    dropdown.remove();
+                    document.removeEventListener('mousedown', closeDropdown);
+                }
+            };
+            setTimeout(() => document.addEventListener('mousedown', closeDropdown), 0);
+
+            // Manejar clic en cada opción
+            dropdown.querySelectorAll('.menu-item').forEach(item => {
+                item.addEventListener('click', (ev) => {
+                    const action = ev.target.dataset.action;
+                    switch (action) {
+                        case 'memory': {
+                            const w = wm.create('Visor de Memoria', '<div></div>', 200, 100, 500, 400);
+                            updateMemoryViewer(w.content);
+                            break;
+                        }
+                        case 'registers': {
+                            const w = wm.create('Registros SFR', '<div></div>', 250, 150, 400, 350);
+                            updateRegisterViewer(w.content);
+                            break;
+                        }
+                        case 'stack': {
+                            const w = wm.create('Pila (Stack)', '<div></div>', 300, 200, 250, 200);
+                            updateStackViewer(w.content);
+                            break;
+                        }
+                        case 'signals': {
+                            const w = wm.create('Analizador de Señales', openSignalAnalyzer(), 350, 250, 620, 260);
+                            setTimeout(drawSignals, 500);
+                            break;
+                        }
+                        case 'breakpoints': {
+                            const w = wm.create('Breakpoints', '<div></div>', 400, 300, 300, 200);
+                            updateBreakpointsWindow(w.content);
+                            break;
+                        }
+                    }
+                    dropdown.remove();
+                });
+            });
+        };
+
+        /**
+         * Menú "Simulación": permite cambiar fusibles de configuración en caliente
+         */
+        document.getElementById('mnu-simulacion').onclick = (e) => {
+            const fusibleHTML = `
+        <div><b>Configuración (Fuses)</b></div>
+        <div style="margin-top:5px;">
+            <label>FOSC:</label>
+            <select id="fuseFOSC">
+                <option value="INTRC" ${emulator.configBits.FOSC === 'INTRC' ? 'selected' : ''}>INTRC</option>
+                <option value="HS" ${emulator.configBits.FOSC === 'HS' ? 'selected' : ''}>HS</option>
+                <option value="XT" ${emulator.configBits.FOSC === 'XT' ? 'selected' : ''}>XT</option>
+            </select>
+        </div>
+        <div style="margin-top:5px;">
+            <label>WDT:</label>
+            <select id="fuseWDT">
+                <option value="OFF" ${emulator.configBits.WDT === 'OFF' ? 'selected' : ''}>OFF</option>
+                <option value="ON" ${emulator.configBits.WDT === 'ON' ? 'selected' : ''}>ON</option>
+            </select>
+        </div>
+        <button id="applyFusesBtn" class="btn" style="margin-top:10px;">Aplicar</button>
+    `;
+            const w = wm.create('Fusibles (CONFIG)', fusibleHTML, 300, 300, 250, 200);
+
+            // Al hacer clic en Aplicar, actualizar los bits de configuración del emulador
+            document.getElementById('applyFusesBtn').addEventListener('click', () => {
+                emulator.configBits.FOSC = document.getElementById('fuseFOSC').value;
+                emulator.configBits.WDT = document.getElementById('fuseWDT').value;
+                wm.close(w);
+                logBuild(`Fusibles actualizados – FOSC: ${emulator.configBits.FOSC}, WDT: ${emulator.configBits.WDT}`);
+            });
+        };
+
+        // NOTA: Las funciones updateProtoboard, genProtoboardHTML, setInput, updateAnalog,
+        // así como las de depuración (updateMemoryViewer, updateRegisterViewer, etc.)
+        // están definidas en el Fragmento 3.
+
+    </script>
+</body>
+
+</html>
